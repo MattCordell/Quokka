@@ -151,9 +151,9 @@
 
     {#if parsed && parsed.multipleNmis}
       <fieldset>
-        <legend
-          >This file contains multiple NMIs — pick one to inspect (never merged, ADR-0010)</legend
-        >
+        <legend>
+          This file contains multiple NMIs — pick one to inspect (never merged, ADR-0010)
+        </legend>
         {#each parsed.nmis as nmi (nmi.nmi)}
           <label>
             <input
@@ -259,8 +259,9 @@
           <button type="button" onclick={clearUsageData}>Confirm clear</button>
           <button type="button" onclick={() => (confirmingClear = false)}>Cancel</button>
         {:else}
-          <button type="button" onclick={() => (confirmingClear = true)}>Clear my usage data</button
-          >
+          <button type="button" onclick={() => (confirmingClear = true)}>
+            Clear my usage data
+          </button>
         {/if}
       </div>
     {/if}
