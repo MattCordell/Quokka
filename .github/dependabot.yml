@@ -5,6 +5,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    # One weekly PR for all minor/patch bumps, to avoid lockfile conflicts
+    # between many single-package PRs. Major bumps still get their own PR.
+    groups:
+      npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
