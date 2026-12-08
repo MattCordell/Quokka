@@ -34,6 +34,10 @@ npm run preview          # serve production build — open http://localhost:4173
 
 Run a single test file: `npx vitest run src/path/to/file.test.ts`.
 
+On Windows, open the repo with an uppercase drive letter (`C:\Repos\Quokka`). From a
+lowercase `c:\` path, every Vitest suite fails with "Cannot read properties of undefined
+(reading 'config')" even though the tests are fine.
+
 CI (`.github/workflows/ci.yml`) runs check, lint, format:check, and test on every push/PR,
 then builds and deploys `dist/` to Pages on merge to `main`. All four checks must pass
 before requesting review.
