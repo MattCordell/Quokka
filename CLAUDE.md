@@ -75,6 +75,8 @@ periods, check whether an ADR already settles the question:
 - **0015** V1 walking skeleton: NEM12 import -> Register Mapping -> flat-rate Plan -> Bill total. Legacy CSV parser and all CDR API integration are deferred post-V1.
 - **0016** NEM12 interval labelling: `values[0]` is the slot starting at midnight, `[00:00, 00:00 + interval)`
 - **0017** Plan export writes a versioned envelope; import also accepts a bare Plan or `Plan[]`, and handles id/name conflicts
+- **0018** _(Proposed)_ Phase 2a = on-demand single-plan import from the CDR API; imported plans are
+  ordinary Plans, reviewed before save; hosting (static vs proxy) pending the CORS test (#69)
 
 If implementation reveals an ADR should change, raise a new ADR or amend the existing one
 (status `Superseded`) — don't silently diverge.
