@@ -6,7 +6,7 @@ A static, client-side tool for comparing QLD electricity retail plans against yo
 
 ## Requirements
 
-Node 20.19+ or 22.12+ (developed against Node 22).
+Node 22.12+, 24, or 26+ (developed against Node 22). Node 20 is not supported: Vitest 5 requires Node 22.12 or later.
 
 ## Development
 
