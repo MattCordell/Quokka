@@ -7,8 +7,15 @@ updates:
     open-pull-requests-limit: 10
     # One weekly PR for all minor/patch bumps, to avoid lockfile conflicts
     # between many single-package PRs. Major bumps still get their own PR.
+    # Security updates ignore version-update groups, so they need their own
+    # group (applies-to: security-updates) to be bundled the same way.
     groups:
       npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+      npm-security:
+        applies-to: security-updates
         update-types:
           - "minor"
           - "patch"
