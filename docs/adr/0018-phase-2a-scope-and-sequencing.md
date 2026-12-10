@@ -1,7 +1,7 @@
-# ADR 0018: Phase 2a is on-demand single-plan import from the CDR API; hosting pending the CORS test
+# ADR 0018: Phase 2a is on-demand single-plan import from the CDR API; browser calls only, no proxy
 
-- **Status:** Proposed
-- **Date:** 2026-12-08
+- **Status:** Accepted
+- **Date:** 2026-12-10
 - **Deciders:** Matt Cordell
 
 ## Context
@@ -19,18 +19,20 @@ PRD §9 designs two ways to pull plan data from the Consumer Data Right (CDR) AP
 - **Risk 9:** nobody has checked that the energy plan endpoints allow browser calls (CORS).
 - **Risk 10:** CDR rate limits are unknown. This only matters for Approach A's crawl.
 
-Risk 9 decides whether Phase 2a stays fully static ([ADR-0013](0013-tech-stack.md)) or needs a small proxy. It is being tested in #69.
+Risk 9 decides whether Phase 2a stays fully static ([ADR-0013](0013-tech-stack.md)) or needs a small proxy. It was tested in #69 (result below): the endpoints allow browser calls, so no proxy is needed.
 
 ## Decision
 
 **Scope.** Phase 2a is on-demand single-plan import (PRD §9.2). Phase 2b, the scheduled market-wide refresh and "best plan for me" (§9.1), stays deferred.
 
-**Walking skeleton (first end-to-end slice):** paste an Energy Made Easy link → extract the plan `id` from the URL → find the retailer's base URI from a committed lookup table, using the plan ID's brand prefix → call Get Generic Plan Detail → map the response to a Quokka **Plan** (flat or TOU) → show it for review → save it to the existing plan library.
+**Walking skeleton (first end-to-end slice):** paste an Energy Made Easy link → extract the plan `id` from the URL → find the retailer's base URI from a committed lookup table, using the plan ID's brand prefix → append `@EME` to the `id` (URL-encoded as `%40EME`) to get the CDR `planId` → call Get Generic Plan Detail → map the response to a Quokka **Plan** (flat or TOU) → show it for review → save it to the existing plan library.
 
-The skeleton rests on two assumptions that #69 must check against real plans before any ticket depends on them:
+The skeleton rested on two assumptions. #69 checked both against 9 real QLD plans from 6 retailers (postcode 4122, single rate and time of use):
 
-- **The EME link's `id` is the CDR `planId`.** If not, the link path needs another way to find the plan, and the dropdowns (below) become the first slice instead.
-- **The plan ID's prefix identifies the retailer.** PRD §9.2 only says IDs "appear to be" prefixed with a brand code. If the prefix is unreliable, the fallback picker (layer 1) is the normal path, not a fallback.
+- **The EME link's `id` is not quite the CDR `planId`.** The CDR `planId` is the EME `id` plus the source suffix `@EME`, for example `ORI1157128MRE2` becomes `ORI1157128MRE2@EME`. Get Generic Plan Detail returns 404 for the bare `id`. The skeleton appends the suffix, so the link path works and the dropdowns do not need to come first. A link that already ends in `@EME` is accepted as is.
+- **For QLD plans, the plan ID prefix identifies the retailer.** Across each retailer's full plan list, every `@EME` plan had one prefix per retailer. It is not one-to-one in general: Victorian (`@VEC`) plans use other prefixes for some retailers (Origin `OR2`, AGL `AGD`, EnergyAustralia `TRU`, Sumo `SPA`). The lookup table therefore stores the base path explicitly, because it is not always the brand name (Sumo is `sumo-power`). An unknown prefix still falls through to the retailer picker (layer 1).
+
+The prefix-to-base-URI seed data is in the [#69 results comment](https://github.com/MattCordell/Quokka/issues/69#issuecomment-7574796331).
 
 **Layer onto the skeleton, in roughly this order:**
 
@@ -46,33 +48,28 @@ The skeleton rests on two assumptions that #69 must check against real plans bef
 - **GST is adjusted field by field.** The GST treatment of each CDR field is taken from the Consumer Data Standards current at the time of the work, and kept in a mapping table in the code. Do not rely on the PRD for it (risk 8).
 - **Flag what can't be represented.** Seasonal `tariffPeriod`s, stepped or banded rates, demand charges, and similar structures are shown to the user as "not imported, check the retailer's plan documents". They are never silently dropped (PRD §9.3).
 - **Retailer base URIs** live in a small committed JSON file, refreshed by hand. Phase 2a adds no scheduled job.
-- **Privacy:** the app sends only plan IDs and retailer queries to public, unauthenticated CDR endpoints. No household usage data leaves the browser. If a proxy is needed (see Hosting), those requests and the user's IP address also pass through it. The proxy must then be stateless: it forwards requests only, and stores and logs nothing beyond what the hosting platform logs by default. Those defaults must be documented when the proxy is added.
+- **Privacy:** the app sends only plan IDs and retailer queries to public, unauthenticated CDR endpoints, directly from the browser to the AER's host. No household usage data leaves the browser. The user's IP address is visible to that host, as with any web request.
+- **Send the `x-v` header, and handle a network failure.** Get Generic Plans uses `x-v: 1` and Get Generic Plan Detail uses `x-v: 3` at the time of #69; check the Consumer Data Standards when building. A blocked or failed call must show a clear message and leave manual plan entry available, because the browser reports a CORS failure only as a generic network error.
 
-**Hosting: open until #69 reports.**
+**Hosting: browser calls only, no proxy.** #69 called both endpoints from the deployed GitHub Pages origin (`https://mattcordell.github.io/Quokka/`) in a real browser (Microsoft Edge 158), sending `x-v` so that a preflight was triggered. Evidence and per-retailer tables are in the [#69 results comment](https://github.com/MattCordell/Quokka/issues/69#issuecomment-7574796331).
 
-Each retailer hosts its own CDR base URI, so CORS support can differ from one retailer to the next. To settle the question, #69 must:
+- All retailers tested (Origin, AGL, EnergyAustralia, Red Energy, Alinta, Sumo, plus Amber, GloBird and Dodo on the detail endpoint) returned 200 and a body the page's JavaScript could read.
+- Every preflight captured (6 retailers, both endpoints) returned 204 with `Access-Control-Allow-Origin: *` and `Access-Control-Allow-Headers: x-v,x-min-v,Cache-Control,x-fapi-interaction-id`.
+- **Every retailer shares one host**, `https://cdr.energymadeeasy.gov.au/{brand}/`. The earlier assumption that each retailer hosts its own base URI was wrong. CORS is therefore set once, by the AER's gateway, and does not vary by retailer.
 
-- test several QLD retailers, not just one;
-- call from the deployed GitHub Pages origin;
-- send the `x-v` version header the standard requires. It is a custom header, so it triggers a CORS preflight. A plain `fetch` without it can pass even when the real call would fail.
-
-Then:
-
-- **All tested retailers allow browser calls:** Phase 2a runs fully client-side, and ADR-0013 is unchanged.
-- **Any tested retailer blocks them:** all CDR calls go through one small stateless proxy, for every retailer. One code path is simpler to test, and a retailer's CORS settings can change without notice. This changes ADR-0013's "static files only" position and must be recorded before any ticket depends on the proxy.
-
-This ADR moves to Accepted when #69's result is added here.
+**Decision:** Phase 2a runs fully client-side. ADR-0013 is unchanged: the app stays static files only, with no proxy. The earlier rule is kept as a trigger: if the AER's gateway stops allowing browser calls, a stateless forwarding proxy for every retailer is the fallback, and that change must be recorded here and in ADR-0013 before any ticket depends on it.
 
 ## Consequences
 
 - Tickets have a clear dependency order, and each layer can be demonstrated on its own.
 - Calculation risk stays isolated: import changes only how a Plan is created, not how a Bill is calculated.
-- Only tickets that make network calls wait for #69. The CDR-to-Plan mapper, its synthetic fixtures, and the GST mapping table don't depend on hosting and can start now.
+- No ticket waits on hosting any more. The CDR-to-Plan mapper, its synthetic fixtures, the GST mapping table and the network calls can all be built now.
+- Phase 2a depends on the AER gateway's CORS policy (`Access-Control-Allow-Origin: *`) and on one shared host. If either changes, imports fail and the proxy fallback above applies.
 - The GST mapping table becomes a maintained artefact. It must be re-checked when the Consumer Data Standards change.
 - **Not doing in Phase 2a:** the market-wide crawl and snapshot, market-wide ranking, rate-limit handling for bulk calls, seasonal TOU support, and the legacy CSV parser (still deferred under ADR-0015).
 
 ## Alternatives considered
 
 - **Approach A (market-wide crawl) first.** Bigger build: a scheduled job, a crawl of each retailer, snapshot publishing, and rate-limit handling. It also answers a different question ("what is the best plan out there?"), which is only worth asking once single-plan import and the comparison engine are proven. Rejected for now (PRD §9.4).
-- **Build a proxy from the start.** Adds infrastructure that may not be needed. Rejected until #69 shows it is.
+- **Build a proxy from the start.** Adds infrastructure that is not needed: #69 showed that browser calls work. Rejected.
 - **Save imported plans automatically.** Faster, but the user would act on numbers they never saw, and unsupported features could slip through unnoticed. Rejected (PRD §9.2).
