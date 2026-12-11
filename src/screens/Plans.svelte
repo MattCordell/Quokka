@@ -441,15 +441,15 @@
       <legend>Supply charges (c/day)</legend>
       <label>
         General
-        <input type="number" min="0" step="1" bind:value={form.generalCentsPerDay} required />
+        <input type="number" min="0" step="any" bind:value={form.generalCentsPerDay} required />
       </label>
       <label>
         CL1
-        <input type="number" min="0" step="1" bind:value={form.cl1CentsPerDay} required />
+        <input type="number" min="0" step="any" bind:value={form.cl1CentsPerDay} required />
       </label>
       <label>
         CL2
-        <input type="number" min="0" step="1" bind:value={form.cl2CentsPerDay} required />
+        <input type="number" min="0" step="any" bind:value={form.cl2CentsPerDay} required />
       </label>
     </fieldset>
 
@@ -458,20 +458,20 @@
       {#if form.type === 'flat_rate'}
         <label>
           General
-          <input type="number" min="0" step="1" bind:value={form.generalRateCentsPerKwh} required />
+          <input type="number" min="0" step="any" bind:value={form.generalRateCentsPerKwh} required />
         </label>
       {/if}
       <label>
         CL1
-        <input type="number" min="0" step="1" bind:value={form.cl1RateCentsPerKwh} required />
+        <input type="number" min="0" step="any" bind:value={form.cl1RateCentsPerKwh} required />
       </label>
       <label>
         CL2
-        <input type="number" min="0" step="1" bind:value={form.cl2RateCentsPerKwh} required />
+        <input type="number" min="0" step="any" bind:value={form.cl2RateCentsPerKwh} required />
       </label>
       <label>
         Feed-in (solar credit)
-        <input type="number" min="0" step="1" bind:value={form.feedInRateCentsPerKwh} required />
+        <input type="number" min="0" step="any" bind:value={form.feedInRateCentsPerKwh} required />
       </label>
     </fieldset>
 
@@ -581,7 +581,7 @@
             </p>
             <label>
               Rate (c/kWh)
-              <input type="number" min="0" step="1" bind:value={band.rateCentsPerKwh} required />
+              <input type="number" min="0" step="any" bind:value={band.rateCentsPerKwh} required />
             </label>
             <fieldset class="days">
               <legend>Days</legend>
