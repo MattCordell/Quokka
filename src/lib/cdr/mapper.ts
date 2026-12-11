@@ -96,6 +96,37 @@ const MAPPED_OR_DESCRIPTIVE_PLAN_KEYS = new Set([
   'meteringCharges',
 ]);
 
+// Keys the mapper reads or that only describe a tariff period, its single rate, or one rate.
+// Anything else present is listed as "other" so a price field added by a later CDS version
+// is flagged, at every level the mapper reads, not only at the top.
+const KNOWN_PERIOD_KEYS = new Set([
+  'type',
+  'displayName',
+  'startDate',
+  'endDate',
+  'timeZone',
+  'dailySupplyChargeType',
+  'dailySupplyCharge',
+  'rateBlockUType',
+  'singleRate',
+  'demandCharges', // listed explicitly below
+]);
+const KNOWN_SINGLE_RATE_KEYS = new Set([
+  'displayName',
+  'description',
+  'period',
+  'rates',
+  'generalUnitPrice', // listed explicitly below
+]);
+const KNOWN_RATE_KEYS = new Set(['unitPrice', 'measureUnit', 'volume']);
+
+function otherDetails(record: unknown, known: ReadonlySet<string>, level: string): string[] {
+  if (!isRecord(record)) return [];
+  return Object.keys(record)
+    .filter((key) => !known.has(key) && isPresent(record[key]))
+    .map((key) => `Other ${level} detail: ${key}`);
+}
+
 /** mm-dd -> day number in a leap year, so 02-29 is valid. */
 function dayOfYear(mmdd: string): number | null {
   const m = /^(\d{2})-(\d{2})$/.exec(mmdd);
@@ -107,6 +138,9 @@ function dayOfYear(mmdd: string): number | null {
   return lengths.slice(0, month - 1).reduce((a, b) => a + b, 0) + day;
 }
 
+const FEB_28 = 59;
+const MAR_1 = 61;
+
 /** True when the period has no dates, or runs the whole year (for example 07-01 to 06-30). */
 function coversWholeYear(period: Rec): boolean {
   const { startDate, endDate } = period;
@@ -115,6 +149,7 @@ function coversWholeYear(period: Rec): boolean {
   const start = dayOfYear(startDate);
   const end = dayOfYear(endDate);
   if (start === null || end === null) return false;
+  if (end === FEB_28 && start === MAR_1) return true; // 03-01 to 02-28 in a non-leap year
   return (end % 366) + 1 === start;
 }
 
@@ -138,8 +173,8 @@ export function mapPlanDetail(body: unknown): MapResult {
   if (periods.length === 0 || !periods.every(isRecord)) {
     return fail('unexpected', 'The response did not contain a usable tariff period.');
   }
-  const isTouPeriod = (p: unknown) => isRecord(p) && p.rateBlockUType === 'timeOfUseRates';
-  if (pricingModel.startsWith('TIME_OF_USE') || periods.some(isTouPeriod)) {
+  const isTouPeriod = (p: Rec) => p.rateBlockUType === 'timeOfUseRates';
+  if (pricingModel.startsWith('TIME_OF_USE') || (periods as Rec[]).some(isTouPeriod)) {
     return fail('time-of-use', 'Time-of-use import is not yet supported.');
   }
   if (periods.length > 1) {
@@ -204,16 +239,11 @@ export function mapPlanDetail(body: unknown): MapResult {
   }
   if (isPresent(data.meteringCharges)) notImported.push('Metering charges');
   if (isPresent(data.gasContract)) notImported.push('Gas contract (this is a dual-fuel plan)');
-  for (const key of Object.keys(contract)) {
-    if (!MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS.has(key) && isPresent(contract[key])) {
-      notImported.push(`Other contract detail: ${key}`);
-    }
-  }
-  for (const key of Object.keys(data)) {
-    if (!MAPPED_OR_DESCRIPTIVE_PLAN_KEYS.has(key) && isPresent(data[key])) {
-      notImported.push(`Other plan detail: ${key}`);
-    }
-  }
+  notImported.push(...otherDetails(contract, MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS, 'contract'));
+  notImported.push(...otherDetails(data, MAPPED_OR_DESCRIPTIVE_PLAN_KEYS, 'plan'));
+  notImported.push(...otherDetails(period, KNOWN_PERIOD_KEYS, 'tariff period'));
+  notImported.push(...otherDetails(singleRate, KNOWN_SINGLE_RATE_KEYS, 'single rate'));
+  notImported.push(...otherDetails(rate, KNOWN_RATE_KEYS, 'rate'));
   if (isPresent(period.demandCharges)) notImported.push('Demand charges');
   if (isPresent(isRecord(singleRate) ? singleRate.generalUnitPrice : undefined)) {
     notImported.push('General unit price for usage above an included amount');

@@ -120,6 +120,42 @@ describe('mapPlanDetail: single rate', () => {
     expect(result.notImported).toContain('Other plan detail: surprise');
   });
 
+  it('flags unknown fields on the tariff period, single rate and rate too', () => {
+    const body = minimalSingleRate();
+    const period = body.data.electricityContract.tariffPeriod[0];
+    period.extraDailyCharge = '0.5000';
+    period.singleRate.surcharge = '0.0100';
+    period.singleRate.rates[0].peakUnitPrice = '0.3000';
+    const result = mapPlanDetail(body);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.notImported).toEqual([
+      'Other tariff period detail: extraDailyCharge',
+      'Other single rate detail: surcharge',
+      'Other rate detail: peakUnitPrice',
+    ]);
+  });
+
+  it('does not flag the descriptive fields a real response carries at those levels', () => {
+    const body = minimalSingleRate();
+    const period = body.data.electricityContract.tariffPeriod[0];
+    period.type = 'OTHER';
+    period.timeZone = 'AEST';
+    period.singleRate.rates[0].measureUnit = 'KWH';
+    const result = mapPlanDetail(body);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.notImported).toEqual([]);
+  });
+
+  it('accepts a whole-year period written 03-01 to 02-28', () => {
+    const body = minimalSingleRate();
+    const period = body.data.electricityContract.tariffPeriod[0];
+    period.startDate = '03-01';
+    period.endDate = '02-28';
+    expect(mapPlanDetail(body).ok).toBe(true);
+    period.endDate = '02-29';
+    expect(mapPlanDetail(body).ok).toBe(true);
+  });
+
   it('does not list empty arrays', () => {
     const body = minimalSingleRate();
     body.data.electricityContract.discounts = [];
