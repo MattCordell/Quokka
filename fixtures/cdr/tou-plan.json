@@ -1,0 +1,46 @@
+{
+  "data": {
+    "planId": "ORI0000002MRE1@EME",
+    "effectiveFrom": "2025-07-01T00:00:00Z",
+    "lastUpdated": "2025-07-01T00:00:00Z",
+    "displayName": "Example Time Of Use Saver",
+    "type": "MARKET",
+    "fuelType": "ELECTRICITY",
+    "brand": "example-retailer",
+    "brandName": "Example Retailer",
+    "customerType": "RESIDENTIAL",
+    "electricityContract": {
+      "pricingModel": "TIME_OF_USE",
+      "isFixed": true,
+      "timeZone": "AEST",
+      "tariffPeriod": [
+        {
+          "displayName": "Time of use",
+          "startDate": "07-01",
+          "endDate": "06-30",
+          "rateBlockUType": "timeOfUseRates",
+          "dailySupplyChargeType": "SINGLE",
+          "dailySupplyCharge": "1.2000",
+          "timeOfUseRates": [
+            {
+              "displayName": "Peak",
+              "type": "PEAK",
+              "rates": [{ "unitPrice": "0.4000" }],
+              "timeOfUse": [
+                { "days": ["MON", "TUE", "WED", "THU", "FRI"], "startTime": "16:00", "endTime": "21:00" }
+              ]
+            },
+            {
+              "displayName": "Off-peak",
+              "type": "OFF_PEAK",
+              "rates": [{ "unitPrice": "0.2000" }],
+              "timeOfUse": [{ "days": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], "startTime": "21:00", "endTime": "16:00" }]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "links": { "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans/ORI0000002MRE1%40EME" },
+  "meta": {}
+}

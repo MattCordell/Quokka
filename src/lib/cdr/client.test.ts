@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CDR_HOST, fetchPlanDetail, planDetailUrl, type FetchFn } from './client';
+
+// Headers the gateway's preflight allows, plus what a browser adds on its own.
+const ALLOWED_HEADERS = new Set([
+  'x-v',
+  'x-min-v',
+  'cache-control',
+  'x-fapi-interaction-id',
+  // CORS-safelisted request headers
+  'accept',
+  'accept-language',
+  'content-language',
+]);
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+function stub(response: Response | Error) {
+  const fn = vi.fn<FetchFn>(async () => {
+    if (response instanceof Error) throw response;
+    return response;
+  });
+  return fn;
+}
+
+describe('planDetailUrl', () => {
+  it('builds the shared-host URL with the @ encoded exactly once', () => {
+    expect(planDetailUrl('origin', 'ORI1133160MRE2@EME')).toBe(
+      'https://cdr.energymadeeasy.gov.au/origin/cds-au/v1/energy/plans/ORI1133160MRE2%40EME',
+    );
+    expect(CDR_HOST).toBe('https://cdr.energymadeeasy.gov.au/');
+  });
+});
+
+describe('fetchPlanDetail', () => {
+  it('returns the parsed body on 200', async () => {
+    const fn = stub(jsonResponse({ data: { planId: 'X' } }));
+    const result = await fetchPlanDetail('agl', 'AGL1@EME', fn);
+    expect(result).toEqual({ ok: true, body: { data: { planId: 'X' } } });
+    expect(fn.mock.calls[0][0]).toContain('/agl/cds-au/v1/energy/plans/AGL1%40EME');
+    expect(fn.mock.calls[0][0]).not.toContain('%2540');
+  });
+
+  it('sends x-v 3 and no header outside the allowed set', async () => {
+    const fn = stub(jsonResponse({}));
+    await fetchPlanDetail('origin', 'ORI1@EME', fn);
+    const init = fn.mock.calls[0][1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers['x-v']).toBe('3');
+    for (const name of Object.keys(headers)) {
+      expect(ALLOWED_HEADERS.has(name.toLowerCase()), `unexpected header ${name}`).toBe(true);
+    }
+    expect(Object.keys(headers).map((h) => h.toLowerCase())).not.toContain('content-type');
+    expect(init.method).toBe('GET');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('gives up after a timeout, which it reports as a network failure', async () => {
+    const fn = stub(new DOMException('The operation timed out.', 'TimeoutError'));
+    const result = await fetchPlanDetail('origin', 'ORI1@EME', fn);
+    expect(result).toEqual({ ok: false, kind: 'network' });
+    expect((fn.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('reports a thrown fetch (how a CORS block shows up) as network', async () => {
+    const result = await fetchPlanDetail(
+      'origin',
+      'ORI1@EME',
+      stub(new TypeError('Failed to fetch')),
+    );
+    expect(result).toEqual({ ok: false, kind: 'network' });
+  });
+
+  it('reports 404 as not-found', async () => {
+    const result = await fetchPlanDetail(
+      'origin',
+      'ORI1@EME',
+      stub(new Response('', { status: 404 })),
+    );
+    expect(result).toEqual({ ok: false, kind: 'not-found', status: 404 });
+  });
+
+  it('reports other non-OK statuses as http with the status', async () => {
+    const result = await fetchPlanDetail(
+      'origin',
+      'ORI1@EME',
+      stub(new Response('', { status: 503 })),
+    );
+    expect(result).toEqual({ ok: false, kind: 'http', status: 503 });
+  });
+
+  it('reports a non-JSON body as bad-body', async () => {
+    const result = await fetchPlanDetail(
+      'origin',
+      'ORI1@EME',
+      stub(new Response('<html>oops</html>', { status: 200 })),
+    );
+    expect(result).toMatchObject({ ok: false, kind: 'bad-body' });
+  });
+
+  it.each([[null], [[1, 2]], ['text'], [42]])(
+    'reports JSON %j that is not an object as bad-body',
+    async (body) => {
+      const result = await fetchPlanDetail('origin', 'ORI1@EME', stub(jsonResponse(body)));
+      expect(result).toMatchObject({ ok: false, kind: 'bad-body' });
+    },
+  );
+});

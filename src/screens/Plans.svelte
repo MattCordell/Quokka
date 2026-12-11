@@ -4,6 +4,7 @@
     DISCOUNT_COMPONENTS,
     TOU_DAYS,
     type Discount,
+    type FlatPlan,
     type Plan,
     type TouBand,
   } from '../lib/plan/types';
@@ -18,6 +19,7 @@
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
+  import { importPlanFromEme } from '../lib/cdr';
   import CoverageStrip from '../components/CoverageStrip.svelte';
 
   interface FormState {
@@ -92,6 +94,16 @@
   let importError = $state<string | null>(null);
   let confirmingReplace = $state(false);
 
+  // Energy Made Easy import (ADR-0018). The imported plan only fills the form below; nothing is
+  // written to storage until the user submits it.
+  let emeInput = $state('');
+  let emeBusy = $state(false);
+  let emeError = $state<string | null>(null);
+  type EmeImport = { plan: FlatPlan; notImported: string[] };
+  let emeReview = $state<{ name: string; notImported: string[] } | null>(null);
+  // An import that arrived while the form held unsaved work; applied only if the user agrees.
+  let emePending = $state<EmeImport | null>(null);
+
   // Only meaningful while form.type === 'time_of_use'; null otherwise.
   let coverage = $derived(form.type === 'time_of_use' ? analyzeCoverage(form.touBands, 30) : null);
 
@@ -107,11 +119,28 @@
   function startCreate() {
     editingId = null;
     form = emptyForm();
+    clearEmeState();
   }
 
   function startEdit(plan: Plan) {
     editingId = plan.id;
-    form = {
+    form = planToForm(plan);
+    clearEmeState();
+  }
+
+  function clearEmeState() {
+    emeError = null;
+    emeReview = null;
+    emePending = null;
+  }
+
+  // True when the form still equals a fresh one, so replacing it loses nothing.
+  function formIsPristine(): boolean {
+    return editingId === null && JSON.stringify(form) === JSON.stringify(emptyForm());
+  }
+
+  function planToForm(plan: Plan): FormState {
+    return {
       type: plan.type,
       name: plan.name,
       retailer: plan.retailer,
@@ -130,6 +159,36 @@
       // an abandoned edit mutate loaded state.
       discounts: plan.discounts.map((d) => ({ ...d, components: [...d.components] })),
     };
+  }
+
+  async function importFromEme(event: SubmitEvent) {
+    event.preventDefault();
+    if (emeBusy) return;
+    emeBusy = true;
+    emeError = null;
+    try {
+      const result = await importPlanFromEme(emeInput);
+      if (!result.ok) {
+        emeError = result.message;
+        return;
+      }
+      emeReview = null;
+      emePending = null;
+      emeInput = '';
+      // Checked after the request finishes, so edits made while it was in flight count too.
+      if (formIsPristine()) applyEmeImport(result);
+      else emePending = { plan: result.plan, notImported: result.notImported };
+    } finally {
+      emeBusy = false;
+    }
+  }
+
+  function applyEmeImport(imported: EmeImport) {
+    // editingId stays null so Save creates a new plan with a fresh id (see submitForm).
+    editingId = null;
+    form = planToForm(imported.plan);
+    emePending = null;
+    emeReview = { name: imported.plan.name, notImported: imported.notImported };
   }
 
   function addBand() {
@@ -410,6 +469,63 @@
     {/if}
   </section>
 
+  <section class="eme-import">
+    <h3>Import from Energy Made Easy</h3>
+    <form onsubmit={importFromEme}>
+      <label>
+        Energy Made Easy plan link or plan ID
+        <input
+          type="text"
+          bind:value={emeInput}
+          placeholder="https://www.energymadeeasy.gov.au/plan?id=..."
+          required
+        />
+      </label>
+      <button type="submit" disabled={emeBusy}>
+        {emeBusy ? 'Importing…' : 'Import plan'}
+      </button>
+    </form>
+    <p class="note">
+      Single-rate plans only for now. The plan opens in the form below for you to review. Nothing is
+      saved until you create the plan.
+    </p>
+
+    <div aria-live="polite">
+      {#if emeError}
+        <p class="error" role="alert">{emeError}</p>
+      {/if}
+      {#if emePending}
+        <div class="eme-review" role="alert">
+          <p>
+            Replacing the form below loses any unsaved changes. Use the imported plan "{emePending
+              .plan.name}" instead?
+          </p>
+          <button type="button" onclick={() => applyEmeImport(emePending!)}>
+            Replace the form
+          </button>
+          <button type="button" onclick={() => (emePending = null)}>Keep my changes</button>
+        </div>
+      {/if}
+      {#if emeReview}
+        <div class="eme-review">
+          <p>
+            Imported "{emeReview.name}" into the form below. Rates are GST-inclusive. Review it,
+            then choose Create plan to save it.
+          </p>
+          {#if emeReview.notImported.length > 0}
+            <p>Not imported, check the retailer's plan documents:</p>
+            <ul>
+              {#each emeReview.notImported as item, i (i)}
+                <li>{item}</li>
+              {/each}
+            </ul>
+          {/if}
+          <button type="button" onclick={startCreate}>Discard imported plan</button>
+        </div>
+      {/if}
+    </div>
+  </section>
+
   <form onsubmit={submitForm}>
     <h3>
       {editingId ? 'Edit plan' : form.type === 'flat_rate' ? 'New flat-rate plan' : 'New TOU plan'}
@@ -441,15 +557,15 @@
       <legend>Supply charges (c/day)</legend>
       <label>
         General
-        <input type="number" min="0" step="1" bind:value={form.generalCentsPerDay} required />
+        <input type="number" min="0" step="any" bind:value={form.generalCentsPerDay} required />
       </label>
       <label>
         CL1
-        <input type="number" min="0" step="1" bind:value={form.cl1CentsPerDay} required />
+        <input type="number" min="0" step="any" bind:value={form.cl1CentsPerDay} required />
       </label>
       <label>
         CL2
-        <input type="number" min="0" step="1" bind:value={form.cl2CentsPerDay} required />
+        <input type="number" min="0" step="any" bind:value={form.cl2CentsPerDay} required />
       </label>
     </fieldset>
 
@@ -458,20 +574,26 @@
       {#if form.type === 'flat_rate'}
         <label>
           General
-          <input type="number" min="0" step="1" bind:value={form.generalRateCentsPerKwh} required />
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={form.generalRateCentsPerKwh}
+            required
+          />
         </label>
       {/if}
       <label>
         CL1
-        <input type="number" min="0" step="1" bind:value={form.cl1RateCentsPerKwh} required />
+        <input type="number" min="0" step="any" bind:value={form.cl1RateCentsPerKwh} required />
       </label>
       <label>
         CL2
-        <input type="number" min="0" step="1" bind:value={form.cl2RateCentsPerKwh} required />
+        <input type="number" min="0" step="any" bind:value={form.cl2RateCentsPerKwh} required />
       </label>
       <label>
         Feed-in (solar credit)
-        <input type="number" min="0" step="1" bind:value={form.feedInRateCentsPerKwh} required />
+        <input type="number" min="0" step="any" bind:value={form.feedInRateCentsPerKwh} required />
       </label>
     </fieldset>
 
@@ -581,7 +703,7 @@
             </p>
             <label>
               Rate (c/kWh)
-              <input type="number" min="0" step="1" bind:value={band.rateCentsPerKwh} required />
+              <input type="number" min="0" step="any" bind:value={band.rateCentsPerKwh} required />
             </label>
             <fieldset class="days">
               <legend>Days</legend>
@@ -694,6 +816,15 @@
 
   .import-review {
     margin-top: 1rem;
+  }
+
+  .eme-import {
+    margin-top: 1rem;
+  }
+
+  .eme-review {
+    margin-top: 0.75rem;
+    max-width: 32rem;
   }
 
   .import-review table {
