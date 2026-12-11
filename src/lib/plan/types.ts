@@ -1,6 +1,7 @@
 /**
- * The Plan schema, codified from fixtures/plans/{flat-plan,tou-plan}.json. All rates are
- * integer cents, GST-inclusive (PRD 7.4) — there is no separate GST field anywhere.
+ * The Plan schema, codified from fixtures/plans/{flat-plan,tou-plan}.json. All rates are cents,
+ * GST-inclusive (PRD 7.4) — there is no separate GST field anywhere. Cents may be fractional
+ * (a CDR import gives e.g. 26.576 c/kWh); only the final bill total is rounded (ADR-0004).
  */
 export const DISCOUNT_KINDS = ['guaranteed', 'conditional'] as const;
 export type DiscountKind = (typeof DISCOUNT_KINDS)[number];

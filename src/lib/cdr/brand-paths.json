@@ -1,0 +1,8 @@
+[
+  { "prefix": "ORI", "brandPath": "origin" },
+  { "prefix": "AGL", "brandPath": "agl" },
+  { "prefix": "ENE", "brandPath": "energyaustralia" },
+  { "prefix": "RED", "brandPath": "red-energy" },
+  { "prefix": "ALI", "brandPath": "alinta" },
+  { "prefix": "SUM", "brandPath": "sumo-power" }
+]
