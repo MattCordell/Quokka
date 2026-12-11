@@ -31,6 +31,8 @@ NEM12 export during the design grilling (see [ADR-0001](../docs/adr/0001-tou-ban
 | `plans/flat-plan-discounted.json` | Demo flat plan + discounts (ADR-0007) | same rates as `flat-plan.json`; guaranteed 10% (usage+supply) + conditional 5% (usage) |
 | `mapping/golden-register-mapping.json` | Register→category for the golden file | E1→General, B1→Generation, E3→CL1 |
 | `expected/golden-bills.json` | Hand-computed expected bills | flat **$19.90**, TOU **$22.20**, discounted flat guaranteed **$17.87** / best-case **$16.96** — the assertion oracle |
+| `cdr/single-rate-plan.json` | Synthetic CDR Get Generic Plan Detail response (CDS 1.36.0 shape) for the single-rate import (#74, [ADR-0018](../docs/adr/0018-phase-2a-scope-and-sequencing.md)) | Fake plan ID `ORI0000001MRE1@EME`, one `singleRate` tariff period: **$0.25/kWh** and **$1.00/day**, both GST-exclusive, so the mapper must give **27.5 c/kWh** and **110 c/day**. Also carries feed-in, fees, green power and eligibility blocks that must be listed as "not imported" |
+| `cdr/tou-plan.json` | Synthetic CDR response for the "time-of-use import is not yet supported" path | Fake plan ID `ORI0000002MRE1@EME`, `TIME_OF_USE` pricing model, `timeOfUseRates` tariff period with peak and off-peak rates |
 
 ## The golden scenario (why the numbers are what they are)
 
