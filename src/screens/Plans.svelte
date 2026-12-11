@@ -4,6 +4,7 @@
     DISCOUNT_COMPONENTS,
     TOU_DAYS,
     type Discount,
+    type FlatPlan,
     type Plan,
     type TouBand,
   } from '../lib/plan/types';
@@ -98,7 +99,10 @@
   let emeInput = $state('');
   let emeBusy = $state(false);
   let emeError = $state<string | null>(null);
+  type EmeImport = { plan: FlatPlan; notImported: string[] };
   let emeReview = $state<{ name: string; notImported: string[] } | null>(null);
+  // An import that arrived while the form held unsaved work; applied only if the user agrees.
+  let emePending = $state<EmeImport | null>(null);
 
   // Only meaningful while form.type === 'time_of_use'; null otherwise.
   let coverage = $derived(form.type === 'time_of_use' ? analyzeCoverage(form.touBands, 30) : null);
@@ -115,13 +119,24 @@
   function startCreate() {
     editingId = null;
     form = emptyForm();
-    emeReview = null;
+    clearEmeState();
   }
 
   function startEdit(plan: Plan) {
     editingId = plan.id;
     form = planToForm(plan);
+    clearEmeState();
+  }
+
+  function clearEmeState() {
+    emeError = null;
     emeReview = null;
+    emePending = null;
+  }
+
+  // True when the form still equals a fresh one, so replacing it loses nothing.
+  function formIsPristine(): boolean {
+    return editingId === null && JSON.stringify(form) === JSON.stringify(emptyForm());
   }
 
   function planToForm(plan: Plan): FormState {
@@ -157,14 +172,23 @@
         emeError = result.message;
         return;
       }
-      // editingId stays null so Save creates a new plan with a fresh id (see submitForm).
-      editingId = null;
-      form = planToForm(result.plan);
-      emeReview = { name: result.plan.name, notImported: result.notImported };
+      emeReview = null;
+      emePending = null;
       emeInput = '';
+      // Checked after the request finishes, so edits made while it was in flight count too.
+      if (formIsPristine()) applyEmeImport(result);
+      else emePending = { plan: result.plan, notImported: result.notImported };
     } finally {
       emeBusy = false;
     }
+  }
+
+  function applyEmeImport(imported: EmeImport) {
+    // editingId stays null so Save creates a new plan with a fresh id (see submitForm).
+    editingId = null;
+    form = planToForm(imported.plan);
+    emePending = null;
+    emeReview = { name: imported.plan.name, notImported: imported.notImported };
   }
 
   function addBand() {
@@ -469,6 +493,18 @@
     <div aria-live="polite">
       {#if emeError}
         <p class="error" role="alert">{emeError}</p>
+      {/if}
+      {#if emePending}
+        <div class="eme-review" role="alert">
+          <p>
+            Replacing the form below loses any unsaved changes. Use the imported plan "{emePending
+              .plan.name}" instead?
+          </p>
+          <button type="button" onclick={() => applyEmeImport(emePending!)}>
+            Replace the form
+          </button>
+          <button type="button" onclick={() => (emePending = null)}>Keep my changes</button>
+        </div>
       {/if}
       {#if emeReview}
         <div class="eme-review">
