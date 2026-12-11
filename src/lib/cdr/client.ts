@@ -14,6 +14,9 @@ export const CDR_HOST = 'https://cdr.energymadeeasy.gov.au/';
 /** Get Generic Plan Detail version. Checked against CDS 1.36.0 (v2 was retired 3 Mar 2025). */
 export const PLAN_DETAIL_VERSION = '3';
 
+/** A request that has not finished by now is reported as a network failure. */
+export const REQUEST_TIMEOUT_MS = 20_000;
+
 /** The only headers this client may send. Tests assert on this exact set. */
 export const REQUEST_HEADERS: Readonly<Record<string, string>> = { 'x-v': PLAN_DETAIL_VERSION };
 
@@ -40,6 +43,7 @@ export async function fetchPlanDetail(
     response = await fetchFn(planDetailUrl(brandPath, cdrPlanId), {
       method: 'GET',
       headers: { ...REQUEST_HEADERS },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
     return { ok: false, kind: 'network' };

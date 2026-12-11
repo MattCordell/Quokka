@@ -57,6 +57,13 @@ describe('fetchPlanDetail', () => {
     expect(init.body).toBeUndefined();
   });
 
+  it('gives up after a timeout, which it reports as a network failure', async () => {
+    const fn = stub(new DOMException('The operation timed out.', 'TimeoutError'));
+    const result = await fetchPlanDetail('origin', 'ORI1@EME', fn);
+    expect(result).toEqual({ ok: false, kind: 'network' });
+    expect((fn.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('reports a thrown fetch (how a CORS block shows up) as network', async () => {
     const result = await fetchPlanDetail(
       'origin',
