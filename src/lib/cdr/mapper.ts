@@ -140,15 +140,12 @@ export function mapPlanDetail(body: unknown): MapResult {
   }
   const isTouPeriod = (p: unknown) => isRecord(p) && p.rateBlockUType === 'timeOfUseRates';
   if (pricingModel.startsWith('TIME_OF_USE') || periods.some(isTouPeriod)) {
-    return fail(
-      'time-of-use',
-      'Time-of-use import is not yet supported. Enter this plan manually.',
-    );
+    return fail('time-of-use', 'Time-of-use import is not yet supported.');
   }
   if (periods.length > 1) {
     return fail(
       'unsupported',
-      "This plan has more than one tariff period (for example seasonal rates), which is not imported. Check the retailer's plan documents and enter it manually.",
+      "This plan has more than one tariff period (for example seasonal rates), which is not imported. Check the retailer's plan documents.",
     );
   }
 
@@ -156,25 +153,25 @@ export function mapPlanDetail(body: unknown): MapResult {
   if (!coversWholeYear(period)) {
     return fail(
       'unsupported',
-      "This plan's rates apply to part of the year only (seasonal), which is not imported. Check the retailer's plan documents and enter it manually.",
+      "This plan's rates apply to part of the year only (seasonal), which is not imported. Check the retailer's plan documents.",
     );
   }
   if (period.rateBlockUType !== 'singleRate') {
     return fail(
       'unsupported',
-      "This plan's rate structure is not supported (for example demand charges). Check the retailer's plan documents and enter it manually.",
+      "This plan's rate structure is not supported (for example demand charges). Check the retailer's plan documents.",
     );
   }
   if (pricingModel !== 'SINGLE_RATE' && pricingModel !== 'SINGLE_RATE_CONT_LOAD') {
     return fail(
       'unsupported',
-      "This plan's pricing model is not supported (for example flexible or quota pricing). Check the retailer's plan documents and enter it manually.",
+      "This plan's pricing model is not supported (for example flexible or quota pricing). Check the retailer's plan documents.",
     );
   }
   if (period.dailySupplyChargeType === 'BAND') {
     return fail(
       'unsupported',
-      "This plan has a banded daily supply charge, which is not imported. Check the retailer's plan documents and enter it manually.",
+      "This plan has a banded daily supply charge, which is not imported. Check the retailer's plan documents.",
     );
   }
 
@@ -187,7 +184,7 @@ export function mapPlanDetail(body: unknown): MapResult {
   if (rates.length > 1 || isPresent(rate.volume)) {
     return fail(
       'unsupported',
-      "This plan has stepped usage rates, which are not imported. Check the retailer's plan documents and enter it manually.",
+      "This plan has stepped usage rates, which are not imported. Check the retailer's plan documents.",
     );
   }
   if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {

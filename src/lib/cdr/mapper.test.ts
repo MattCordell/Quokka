@@ -162,7 +162,7 @@ describe('mapPlanDetail: plans it rejects', () => {
     expect(result).toEqual({
       ok: false,
       kind: 'time-of-use',
-      message: 'Time-of-use import is not yet supported. Enter this plan manually.',
+      message: 'Time-of-use import is not yet supported.',
     });
   });
 

@@ -18,6 +18,7 @@
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
+  import { importPlanFromEme } from '../lib/cdr';
   import CoverageStrip from '../components/CoverageStrip.svelte';
 
   interface FormState {
@@ -92,6 +93,13 @@
   let importError = $state<string | null>(null);
   let confirmingReplace = $state(false);
 
+  // Energy Made Easy import (ADR-0018). The imported plan only fills the form below; nothing is
+  // written to storage until the user submits it.
+  let emeInput = $state('');
+  let emeBusy = $state(false);
+  let emeError = $state<string | null>(null);
+  let emeReview = $state<{ name: string; notImported: string[] } | null>(null);
+
   // Only meaningful while form.type === 'time_of_use'; null otherwise.
   let coverage = $derived(form.type === 'time_of_use' ? analyzeCoverage(form.touBands, 30) : null);
 
@@ -107,11 +115,17 @@
   function startCreate() {
     editingId = null;
     form = emptyForm();
+    emeReview = null;
   }
 
   function startEdit(plan: Plan) {
     editingId = plan.id;
-    form = {
+    form = planToForm(plan);
+    emeReview = null;
+  }
+
+  function planToForm(plan: Plan): FormState {
+    return {
       type: plan.type,
       name: plan.name,
       retailer: plan.retailer,
@@ -130,6 +144,27 @@
       // an abandoned edit mutate loaded state.
       discounts: plan.discounts.map((d) => ({ ...d, components: [...d.components] })),
     };
+  }
+
+  async function importFromEme(event: SubmitEvent) {
+    event.preventDefault();
+    if (emeBusy) return;
+    emeBusy = true;
+    emeError = null;
+    try {
+      const result = await importPlanFromEme(emeInput);
+      if (!result.ok) {
+        emeError = result.message;
+        return;
+      }
+      // editingId stays null so Save creates a new plan with a fresh id (see submitForm).
+      editingId = null;
+      form = planToForm(result.plan);
+      emeReview = { name: result.plan.name, notImported: result.notImported };
+      emeInput = '';
+    } finally {
+      emeBusy = false;
+    }
   }
 
   function addBand() {
@@ -410,6 +445,51 @@
     {/if}
   </section>
 
+  <section class="eme-import">
+    <h3>Import from Energy Made Easy</h3>
+    <form onsubmit={importFromEme}>
+      <label>
+        Energy Made Easy plan link or plan ID
+        <input
+          type="text"
+          bind:value={emeInput}
+          placeholder="https://www.energymadeeasy.gov.au/plan?id=..."
+          required
+        />
+      </label>
+      <button type="submit" disabled={emeBusy}>
+        {emeBusy ? 'Importing…' : 'Import plan'}
+      </button>
+    </form>
+    <p class="note">
+      Single-rate plans only for now. The plan opens in the form below for you to review. Nothing is
+      saved until you create the plan.
+    </p>
+
+    <div aria-live="polite">
+      {#if emeError}
+        <p class="error" role="alert">{emeError}</p>
+      {/if}
+      {#if emeReview}
+        <div class="eme-review">
+          <p>
+            Imported "{emeReview.name}" into the form below. Rates are GST-inclusive. Review it,
+            then choose Create plan to save it.
+          </p>
+          {#if emeReview.notImported.length > 0}
+            <p>Not imported, check the retailer's plan documents:</p>
+            <ul>
+              {#each emeReview.notImported as item, i (i)}
+                <li>{item}</li>
+              {/each}
+            </ul>
+          {/if}
+          <button type="button" onclick={startCreate}>Discard imported plan</button>
+        </div>
+      {/if}
+    </div>
+  </section>
+
   <form onsubmit={submitForm}>
     <h3>
       {editingId ? 'Edit plan' : form.type === 'flat_rate' ? 'New flat-rate plan' : 'New TOU plan'}
@@ -458,7 +538,13 @@
       {#if form.type === 'flat_rate'}
         <label>
           General
-          <input type="number" min="0" step="any" bind:value={form.generalRateCentsPerKwh} required />
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={form.generalRateCentsPerKwh}
+            required
+          />
         </label>
       {/if}
       <label>
@@ -694,6 +780,15 @@
 
   .import-review {
     margin-top: 1rem;
+  }
+
+  .eme-import {
+    margin-top: 1rem;
+  }
+
+  .eme-review {
+    margin-top: 0.75rem;
+    max-width: 32rem;
   }
 
   .import-review table {
