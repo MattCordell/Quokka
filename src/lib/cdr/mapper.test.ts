@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { validatePlanShape } from '../plan/types';
+import { analyzeCoverage } from '../plan/coverage';
+import { validatePlanShape, type TouPlan } from '../plan/types';
 import {
   CDS_VERSION,
   FIELD_DAILY_SUPPLY_CHARGE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
+  FIELD_TOU_UNIT_PRICE,
   GST_MAPPING,
   dollarsToInclusiveCents,
 } from './gst';
@@ -33,6 +35,7 @@ describe('GST mapping table', () => {
     expect(new Set(fields).size).toBe(fields.length);
     expect(fields).toContain(FIELD_DAILY_SUPPLY_CHARGE);
     expect(fields).toContain(FIELD_SINGLE_RATE_UNIT_PRICE);
+    expect(fields).toContain(FIELD_TOU_UNIT_PRICE);
     for (const row of GST_MAPPING) {
       expect(row.cdsVersion).toBe(CDS_VERSION);
       expect(row.source).not.toBe('');
@@ -42,6 +45,7 @@ describe('GST mapping table', () => {
   it('applies GST per row: exclusive fields x1.1, no rounding to whole cents', () => {
     expect(dollarsToInclusiveCents(FIELD_SINGLE_RATE_UNIT_PRICE, 0.25)).toBe(27.5);
     expect(dollarsToInclusiveCents(FIELD_DAILY_SUPPLY_CHARGE, 1)).toBe(110);
+    expect(dollarsToInclusiveCents(FIELD_TOU_UNIT_PRICE, 0.4)).toBe(44);
     // 0.2416 * 1.1 * 100 = 26.576 (kept to the thousandth of a cent, and free of float noise)
     expect(dollarsToInclusiveCents(FIELD_SINGLE_RATE_UNIT_PRICE, 0.2416)).toBe(26.576);
     expect(dollarsToInclusiveCents(FIELD_DAILY_SUPPLY_CHARGE, 1.6583)).toBe(182.413);
@@ -193,19 +197,10 @@ describe('mapPlanDetail: single rate', () => {
 });
 
 describe('mapPlanDetail: plans it rejects', () => {
-  it('rejects time-of-use with the "not yet supported" message', () => {
-    const result = mapPlanDetail(readFixture('tou-plan.json'));
-    expect(result).toEqual({
-      ok: false,
-      kind: 'time-of-use',
-      message: 'Time-of-use import is not yet supported.',
-    });
-  });
-
-  it('rejects TOU even when only the pricing model says so', () => {
+  it('rejects a time-of-use pricing model whose tariff period is a single rate', () => {
     const body = minimalSingleRate();
     body.data.electricityContract.pricingModel = 'TIME_OF_USE_CONT_LOAD';
-    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'time-of-use' });
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unsupported' });
   });
 
   it('rejects more than one tariff period (seasonal)', () => {
@@ -291,5 +286,322 @@ describe('mapPlanDetail: plans it rejects', () => {
       body.data.electricityContract.tariffPeriod[0].dailySupplyCharge = bad;
       expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
     }
+  });
+});
+
+function mapTou(body: unknown): { plan: TouPlan; notImported: string[]; adjustments: string[] } {
+  const result = mapPlanDetail(body);
+  if (!result.ok) throw new Error(result.message);
+  if (result.plan.type !== 'time_of_use') throw new Error('expected a time_of_use plan');
+  return { ...result, plan: result.plan };
+}
+
+const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
+const WEEKEND = ['SAT', 'SUN'];
+const ALL_DAYS = [...WEEKDAYS, ...WEEKEND];
+
+/** The clean fixture's bands, one TouBand per CDR time window, GST-inclusive. */
+const CLEAN_BANDS = [
+  { label: 'Peak', startTime: '16:00', endTime: '21:00', rateCentsPerKwh: 44, days: WEEKDAYS },
+  { label: 'Shoulder', startTime: '07:00', endTime: '16:00', rateCentsPerKwh: 33, days: WEEKDAYS },
+  { label: 'Shoulder', startTime: '21:00', endTime: '22:00', rateCentsPerKwh: 33, days: WEEKDAYS },
+  { label: 'Shoulder', startTime: '07:00', endTime: '22:00', rateCentsPerKwh: 33, days: WEEKEND },
+  { label: 'Off-peak', startTime: '22:00', endTime: '07:00', rateCentsPerKwh: 22, days: ALL_DAYS },
+];
+
+describe('mapPlanDetail: time of use', () => {
+  it('maps the clean plan to a TouPlan with GST-inclusive bands and supply charge', () => {
+    const { plan, notImported, adjustments } = mapTou(readFixture('tou-plan.json'));
+    expect(plan).toMatchObject({
+      id: 'ORI0000002MRE1@EME',
+      type: 'time_of_use',
+      name: 'Example Time Of Use Saver',
+      retailer: 'Example Retailer',
+      supply: { generalCentsPerDay: 132, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
+      feedInRateCentsPerKwh: 0,
+      discounts: [],
+    });
+    expect(plan.touBands).toEqual(CLEAN_BANDS);
+    expect(notImported).toEqual([]);
+    expect(adjustments).toEqual([]);
+  });
+
+  it('passes validatePlanShape and covers all 168 hours exactly once', () => {
+    const { plan } = mapTou(readFixture('tou-plan.json'));
+    expect(validatePlanShape(plan)).toEqual({ ok: true, issues: [] });
+    expect(analyzeCoverage(plan.touBands, 30).ok).toBe(true);
+  });
+
+  it('normalises inclusive ends (20:59, 23:59) to exclusive ends and reports each one', () => {
+    const { plan, adjustments } = mapTou(readFixture('tou-plan-inclusive-ends.json'));
+    expect(plan.touBands.map((b) => [b.label, b.startTime, b.endTime])).toEqual([
+      ['Peak', '16:00', '21:00'],
+      ['Shoulder', '07:00', '16:00'],
+      ['Shoulder', '21:00', '22:00'],
+      ['Shoulder', '07:00', '22:00'],
+      ['Off-peak', '22:00', '24:00'],
+      ['Off-peak', '00:00', '07:00'],
+    ]);
+    expect(adjustments).toHaveLength(6);
+    expect(adjustments[0]).toBe(
+      'Peak: end time 20:59 is the last minute covered, so it was changed to 21:00.',
+    );
+    expect(adjustments).toContain(
+      'Off-peak: end time 23:59 is the last minute covered, so it was changed to 24:00.',
+    );
+    expect(analyzeCoverage(plan.touBands, 30).ok).toBe(true);
+  });
+
+  it('leaves an end already on a grid mark alone', () => {
+    const body = readFixture('tou-plan.json');
+    const { adjustments, plan } = mapTou(body);
+    expect(adjustments).toEqual([]);
+    expect(plan.touBands[0].endTime).toBe('21:00');
+  });
+
+  it('returns a plan with a coverage Gap so the editor can name it and block saving', () => {
+    const { plan } = mapTou(readFixture('tou-plan-coverage-gap.json'));
+    const coverage = analyzeCoverage(plan.touBands, 30);
+    expect(coverage.ok).toBe(false);
+    expect(coverage.overlaps).toEqual([]);
+    expect(coverage.gaps).toEqual(WEEKDAYS.map((day) => ({ day, range: '21:00-22:00' })));
+  });
+
+  it('returns a plan with an Overlap rather than refusing it', () => {
+    const body = readFixture('tou-plan.json');
+    // Off-peak now starts at 21:00, overlapping the weekday Shoulder window 21:00-22:00.
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates[2].timeOfUse[0].startTime =
+      '21:00';
+    const { plan } = mapTou(body);
+    const coverage = analyzeCoverage(plan.touBands, 30);
+    expect(coverage.gaps).toEqual([]);
+    expect(coverage.overlaps.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a seasonal plan with two date-ranged tariff periods', () => {
+    const result = mapPlanDetail(readFixture('tou-plan-seasonal.json'));
+    expect(result).toMatchObject({ ok: false, kind: 'unsupported' });
+    if (!result.ok) {
+      expect(result.message).toContain('more than one tariff period');
+      expect(result.message).toContain("retailer's plan documents");
+    }
+  });
+
+  it('refuses a single tariff period that covers only part of the year', () => {
+    const body = readFixture('tou-plan.json');
+    Object.assign(body.data.electricityContract.tariffPeriod[0], {
+      startDate: '11-01',
+      endDate: '03-31',
+    });
+    const result = mapPlanDetail(body);
+    expect(result).toMatchObject({ ok: false, kind: 'unsupported' });
+    if (!result.ok) expect(result.message).toContain('seasonal');
+  });
+
+  it.each([
+    ['two rates', (r: any) => r.rates.push({ unitPrice: '0.5000' })],
+    ['a volume', (r: any) => (r.rates[0].volume = 1000)],
+  ])('refuses a band with stepped rates (%s) and names the band', (_name, mutate) => {
+    const body = readFixture('tou-plan.json');
+    mutate(body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0]);
+    const result = mapPlanDetail(body);
+    expect(result).toMatchObject({ ok: false, kind: 'unsupported' });
+    if (!result.ok) {
+      expect(result.message).toContain('"Peak"');
+      expect(result.message).toContain('stepped');
+    }
+  });
+
+  it('accepts HHMM times as well as HH:MM, and "2400" as an end', () => {
+    const body = readFixture('tou-plan.json');
+    const rates = body.data.electricityContract.tariffPeriod[0].timeOfUseRates;
+    rates[0].timeOfUse[0].startTime = '1600';
+    rates[0].timeOfUse[0].endTime = '2059';
+    rates[2].timeOfUse[0].endTime = '0700';
+    const { plan, adjustments } = mapTou(body);
+    expect(plan.touBands[0]).toMatchObject({ startTime: '16:00', endTime: '21:00' });
+    expect(plan.touBands[4]).toMatchObject({ startTime: '22:00', endTime: '07:00' });
+    expect(adjustments).toHaveLength(1);
+
+    rates[2].timeOfUse[0].startTime = '00:00';
+    rates[2].timeOfUse[0].endTime = '2400';
+    expect(mapTou(body).plan.touBands[4].endTime).toBe('24:00');
+  });
+
+  it.each(['16:00+10:00', '16:00Z', '4pm', '25:00', '16:60', '16:00:30', ''])(
+    'refuses a start time it cannot read (%j) instead of guessing',
+    (bad) => {
+      const body = readFixture('tou-plan.json');
+      body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0].startTime = bad;
+      expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+    },
+  );
+
+  it('refuses 24:00 as a start time', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0].startTime =
+      '24:00';
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+  });
+
+  it.each(['startTime', 'endTime', 'days'])('refuses a time window with no %s', (key) => {
+    const body = readFixture('tou-plan.json');
+    delete body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0][key];
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+  });
+
+  it('refuses a day Quokka does not know', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0].days = [
+      'MON',
+      'XMAS',
+    ];
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+  });
+
+  it("drops PUBLIC_HOLIDAYS from a band's days and lists it as not imported", () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0].days.push(
+      'PUBLIC_HOLIDAYS',
+    );
+    const { plan, notImported } = mapTou(body);
+    expect(plan.touBands[0].days).toEqual(WEEKDAYS);
+    expect(notImported).toHaveLength(1);
+    expect(notImported[0]).toContain('Public holiday rates ("Peak"');
+    expect(validatePlanShape(plan).ok).toBe(true);
+  });
+
+  it('skips a window that applies on public holidays only, and still lists it', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse.push({
+      days: ['PUBLIC_HOLIDAYS'],
+      startTime: '00:00',
+      endTime: '24:00',
+    });
+    const { plan, notImported } = mapTou(body);
+    expect(plan.touBands).toEqual(CLEAN_BANDS);
+    expect(notImported[0]).toContain('Public holiday rates');
+  });
+
+  it('refuses a plan whose windows are all public-holiday-only', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates = [
+      {
+        displayName: 'Holiday',
+        type: 'PEAK',
+        rates: [{ unitPrice: '0.5' }],
+        timeOfUse: [{ days: ['PUBLIC_HOLIDAYS'], startTime: '00:00', endTime: '24:00' }],
+      },
+    ];
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+  });
+
+  it('labels a band from displayName, falling back to type, then to its position', () => {
+    const body = readFixture('tou-plan.json');
+    const rates = body.data.electricityContract.tariffPeriod[0].timeOfUseRates;
+    delete rates[0].displayName;
+    rates[1].displayName = '   ';
+    delete rates[1].type;
+    const { plan } = mapTou(body);
+    expect(plan.touBands[0].label).toBe('PEAK');
+    expect(plan.touBands[1].label).toBe('Band 2');
+    expect(plan.touBands[4].label).toBe('Off-peak');
+  });
+
+  it('refuses a band with a missing, non-numeric or non-kWh rate', () => {
+    for (const mutate of [
+      (r: any) => delete r.rates,
+      (r: any) => (r.rates = []),
+      (r: any) => (r.rates[0].unitPrice = 'abc'),
+      (r: any) => delete r.rates[0].unitPrice,
+      (r: any) => (r.rates[0].measureUnit = 'KVA'),
+    ]) {
+      const body = readFixture('tou-plan.json');
+      mutate(body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0]);
+      expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+    }
+  });
+
+  it('refuses a missing or empty list of rates or time windows', () => {
+    for (const mutate of [
+      (p: any) => delete p.timeOfUseRates,
+      (p: any) => (p.timeOfUseRates = []),
+      (p: any) => (p.timeOfUseRates[0].timeOfUse = []),
+      (p: any) => delete p.timeOfUseRates[0].timeOfUse,
+    ]) {
+      const body = readFixture('tou-plan.json');
+      mutate(body.data.electricityContract.tariffPeriod[0]);
+      expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+    }
+  });
+
+  it('refuses demand charges and a banded supply charge', () => {
+    const demand = readFixture('tou-plan.json');
+    demand.data.electricityContract.tariffPeriod[0].rateBlockUType = 'demandCharges';
+    expect(mapPlanDetail(demand)).toMatchObject({ ok: false, kind: 'unsupported' });
+
+    const banded = readFixture('tou-plan.json');
+    banded.data.electricityContract.tariffPeriod[0].dailySupplyChargeType = 'BAND';
+    expect(mapPlanDetail(banded)).toMatchObject({ ok: false, kind: 'unsupported' });
+  });
+
+  it('refuses a missing supply charge', () => {
+    const body = readFixture('tou-plan.json');
+    delete body.data.electricityContract.tariffPeriod[0].dailySupplyCharge;
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+  });
+
+  it('refuses a time-of-use tariff period under a single-rate pricing model', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.pricingModel = 'SINGLE_RATE';
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unsupported' });
+  });
+
+  it('lists controlled load, demand charges and a stray single-rate block as not imported', () => {
+    const body = readFixture('tou-plan.json');
+    const contract = body.data.electricityContract;
+    contract.pricingModel = 'TIME_OF_USE_CONT_LOAD';
+    contract.controlledLoad = [{ displayName: 'CL1' }];
+    contract.tariffPeriod[0].demandCharges = [{ displayName: 'Demand' }];
+    contract.tariffPeriod[0].singleRate = { displayName: 'Stray', rates: [{ unitPrice: '1' }] };
+    const { notImported } = mapTou(body);
+    expect(notImported).toEqual(
+      expect.arrayContaining([
+        'Controlled load rates and supply charges (CL1/CL2 left at 0)',
+        'Demand charges',
+        'Other tariff period detail: singleRate',
+      ]),
+    );
+  });
+
+  it('flags unknown fields at the rate, rate-entry and time-window levels', () => {
+    const body = readFixture('tou-plan.json');
+    const entry = body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0];
+    entry.surcharge = '0.01';
+    entry.rates[0].rebate = '0.02';
+    entry.timeOfUse[0].additionalInfo = 'Not on public holidays';
+    const { notImported } = mapTou(body);
+    expect(notImported).toEqual(
+      expect.arrayContaining([
+        'Other time-of-use rate detail: surcharge',
+        'Other rate detail: rebate',
+        'Other time window detail: additionalInfo',
+      ]),
+    );
+  });
+
+  it('does not repeat a not-imported note for a field on every window', () => {
+    const body = readFixture('tou-plan.json');
+    const shoulder = body.data.electricityContract.tariffPeriod[0].timeOfUseRates[1];
+    for (const w of shoulder.timeOfUse) w.additionalInfo = 'x';
+    const { notImported } = mapTou(body);
+    expect(notImported.filter((n) => n.includes('additionalInfo'))).toHaveLength(1);
+  });
+
+  it('keeps every flat plan result free of adjustments', () => {
+    const result = mapPlanDetail(readFixture('single-rate-plan.json'));
+    if (!result.ok) throw new Error(result.message);
+    expect(result.adjustments).toEqual([]);
   });
 });
