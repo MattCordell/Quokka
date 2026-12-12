@@ -1,0 +1,113 @@
+{
+  "data": {
+    "planId": "ORI0000004MRE1@EME",
+    "effectiveFrom": "2025-07-01T00:00:00Z",
+    "lastUpdated": "2025-07-01T00:00:00Z",
+    "displayName": "Example Time Of Use With Gap",
+    "type": "MARKET",
+    "fuelType": "ELECTRICITY",
+    "brand": "example-retailer",
+    "brandName": "Example Retailer",
+    "customerType": "RESIDENTIAL",
+    "electricityContract": {
+      "pricingModel": "TIME_OF_USE",
+      "isFixed": true,
+      "timeZone": "AEST",
+      "tariffPeriod": [
+        {
+          "displayName": "Time of use",
+          "startDate": "07-01",
+          "endDate": "06-30",
+          "rateBlockUType": "timeOfUseRates",
+          "dailySupplyChargeType": "SINGLE",
+          "dailySupplyCharge": "1.2000",
+          "timeOfUseRates": [
+            {
+              "displayName": "Peak",
+              "type": "PEAK",
+              "rates": [
+                {
+                  "unitPrice": "0.4000",
+                  "measureUnit": "KWH"
+                }
+              ],
+              "timeOfUse": [
+                {
+                  "days": [
+                    "MON",
+                    "TUE",
+                    "WED",
+                    "THU",
+                    "FRI"
+                  ],
+                  "startTime": "16:00",
+                  "endTime": "21:00"
+                }
+              ]
+            },
+            {
+              "displayName": "Shoulder",
+              "type": "SHOULDER",
+              "rates": [
+                {
+                  "unitPrice": "0.3000",
+                  "measureUnit": "KWH"
+                }
+              ],
+              "timeOfUse": [
+                {
+                  "days": [
+                    "MON",
+                    "TUE",
+                    "WED",
+                    "THU",
+                    "FRI"
+                  ],
+                  "startTime": "07:00",
+                  "endTime": "16:00"
+                },
+                {
+                  "days": [
+                    "SAT",
+                    "SUN"
+                  ],
+                  "startTime": "07:00",
+                  "endTime": "22:00"
+                }
+              ]
+            },
+            {
+              "displayName": "Off-peak",
+              "type": "OFF_PEAK",
+              "rates": [
+                {
+                  "unitPrice": "0.2000",
+                  "measureUnit": "KWH"
+                }
+              ],
+              "timeOfUse": [
+                {
+                  "days": [
+                    "MON",
+                    "TUE",
+                    "WED",
+                    "THU",
+                    "FRI",
+                    "SAT",
+                    "SUN"
+                  ],
+                  "startTime": "22:00",
+                  "endTime": "07:00"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "links": {
+    "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans/ORI0000004MRE1%40EME"
+  },
+  "meta": {}
+}
