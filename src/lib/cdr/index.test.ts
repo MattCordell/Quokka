@@ -64,15 +64,31 @@ describe('importPlanFromEme', () => {
     },
   );
 
-  it('says time-of-use is not yet supported and points to manual entry', async () => {
+  it('imports a time-of-use plan as a TouPlan', async () => {
     const result = await importPlanFromEme(
       'ORI0000002MRE1',
       respond(new Response(fixtureText('tou-plan.json'), { status: 200 })),
     );
-    expect(result).toMatchObject({ ok: false, kind: 'time-of-use' });
-    if (!result.ok) {
-      expect(result.message).toContain('Time-of-use import is not yet supported');
-      expect(result.message).toContain('enter');
-    }
+    if (!result.ok) throw new Error(result.message);
+    expect(result.plan.type).toBe('time_of_use');
+    expect(result.adjustments).toEqual([]);
+  });
+
+  it('reports the inclusive-end adjustments on a time-of-use import', async () => {
+    const result = await importPlanFromEme(
+      'ORI0000003MRE1',
+      respond(new Response(fixtureText('tou-plan-inclusive-ends.json'), { status: 200 })),
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(result.adjustments.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a seasonal time-of-use plan and points to manual entry', async () => {
+    const result = await importPlanFromEme(
+      'ORI0000005MRE1',
+      respond(new Response(fixtureText('tou-plan-seasonal.json'), { status: 200 })),
+    );
+    expect(result).toMatchObject({ ok: false, kind: 'unsupported' });
+    if (!result.ok) expect(result.message).toContain('enter the plan manually');
   });
 });
