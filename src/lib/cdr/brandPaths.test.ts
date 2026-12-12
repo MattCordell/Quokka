@@ -10,6 +10,9 @@ describe('lookupBrandPath', () => {
     ['RED', 'red-energy'],
     ['ALI', 'alinta'],
     ['SUM', 'sumo-power'],
+    ['AMB', 'amber'],
+    ['GLO', 'globird'],
+    ['DOD', 'dodo'],
   ])('maps %s to %s', (prefix, brandPath) => {
     expect(lookupBrandPath(prefix)).toBe(brandPath);
   });
@@ -23,8 +26,8 @@ describe('lookupBrandPath', () => {
     expect(lookupBrandPath('')).toBeNull();
   });
 
-  it('holds exactly the 6 retailers verified in #69, with unique prefixes', () => {
-    expect(table).toHaveLength(6);
+  it('holds exactly the 9 retailers verified in #69 and #75, with unique prefixes', () => {
+    expect(table).toHaveLength(9);
     expect(new Set(table.map((r) => r.prefix)).size).toBe(table.length);
   });
 
