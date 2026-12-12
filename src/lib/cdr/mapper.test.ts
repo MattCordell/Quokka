@@ -345,10 +345,10 @@ describe('mapPlanDetail: time of use', () => {
     ]);
     expect(adjustments).toHaveLength(6);
     expect(adjustments[0]).toBe(
-      'Peak: end time 20:59 is the last minute covered, so it was changed to 21:00.',
+      'Peak 16:00 to 20:59: 20:59 is the last minute covered, so the end was changed to 21:00.',
     );
     expect(adjustments).toContain(
-      'Off-peak: end time 23:59 is the last minute covered, so it was changed to 24:00.',
+      'Off-peak 22:00 to 23:59: 23:59 is the last minute covered, so the end was changed to 24:00.',
     );
     expect(analyzeCoverage(plan.touBands, 30).ok).toBe(true);
   });
@@ -597,6 +597,24 @@ describe('mapPlanDetail: time of use', () => {
     for (const w of shoulder.timeOfUse) w.additionalInfo = 'x';
     const { notImported } = mapTou(body);
     expect(notImported.filter((n) => n.includes('additionalInfo'))).toHaveLength(1);
+  });
+
+  it('tells identical-looking windows apart and does not repeat one adjustment', () => {
+    const body = readFixture('tou-plan-inclusive-ends.json');
+    const shoulder = body.data.electricityContract.tariffPeriod[0].timeOfUseRates[1];
+    shoulder.timeOfUse.push({ ...shoulder.timeOfUse[2], days: ['SAT'] }); // same times, other days
+    const { adjustments } = mapTou(body);
+    expect(adjustments).toHaveLength(6);
+    expect(new Set(adjustments).size).toBe(adjustments.length);
+  });
+
+  it('leaves a misaligned end for Band Coverage to flag instead of rounding it', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0].endTime = '20:45';
+    const { plan, adjustments } = mapTou(body);
+    expect(plan.touBands[0].endTime).toBe('20:45');
+    expect(adjustments).toEqual([]);
+    expect(analyzeCoverage(plan.touBands, 30).misaligned).toEqual(['Peak']);
   });
 
   it('keeps every flat plan result free of adjustments', () => {
