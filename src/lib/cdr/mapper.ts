@@ -218,7 +218,7 @@ function mapTouBands(period: Rec): TouMapResult {
   }
 
   const bands: TouBand[] = [];
-  const adjustments: string[] = [];
+  const adjustments = new Set<string>();
   const notImported = new Set<string>();
 
   for (const [index, entry] of (entries as Rec[]).entries()) {
@@ -310,8 +310,8 @@ function mapTouBands(period: Rec): TouMapResult {
       }
       if (isInclusiveEnd(endTime)) {
         const normalised = normalizeInclusiveEnd(endTime, COVERAGE_INTERVAL_MINUTES);
-        adjustments.push(
-          `${label}: end time ${endTime} is the last minute covered, so it was changed to ${normalised}.`,
+        adjustments.add(
+          `${label} ${startTime} to ${endTime}: ${endTime} is the last minute covered, so the end was changed to ${normalised}.`,
         );
         endTime = normalised;
       }
@@ -326,7 +326,7 @@ function mapTouBands(period: Rec): TouMapResult {
       message: 'The response did not contain any usable time windows.',
     };
   }
-  return { ok: true, bands, adjustments, notImported: [...notImported] };
+  return { ok: true, bands, adjustments: [...adjustments], notImported: [...notImported] };
 }
 
 export function mapPlanDetail(body: unknown): MapResult {
