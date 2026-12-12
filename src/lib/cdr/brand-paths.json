@@ -4,5 +4,8 @@
   { "prefix": "ENE", "brandPath": "energyaustralia" },
   { "prefix": "RED", "brandPath": "red-energy" },
   { "prefix": "ALI", "brandPath": "alinta" },
-  { "prefix": "SUM", "brandPath": "sumo-power" }
+  { "prefix": "SUM", "brandPath": "sumo-power" },
+  { "prefix": "AMB", "brandPath": "amber" },
+  { "prefix": "GLO", "brandPath": "globird" },
+  { "prefix": "DOD", "brandPath": "dodo" }
 ]
