@@ -66,6 +66,7 @@ The prefix-to-brand-path seed data (the three rows marked unverified there were 
 - No ticket waits on hosting any more. The CDR-to-Plan mapper, its synthetic fixtures, the GST mapping table and the network calls can all be built now.
 - Phase 2a depends on the AER gateway's CORS policy (`Access-Control-Allow-Origin: *`) and on one shared host. If either changes, imports fail and the proxy fallback above applies.
 - The GST mapping table becomes a maintained artefact. It must be re-checked when the Consumer Data Standards change.
+- Live TOU responses checked for #76 (Origin, AGL, Dodo, Sumo) publish `HH:MM` times with inclusive ends (`20:59`, `23:59`) and windows that wrap midnight, so the ADR-0001 end normalisation runs on essentially every imported TOU plan. The import lists each change for the user. `PUBLIC_HOLIDAYS` in a band's `days` is not modelled; it is dropped from the band and listed as not imported.
 - **Not doing in Phase 2a:** the market-wide crawl and snapshot, market-wide ranking, rate-limit handling for bulk calls, seasonal TOU support, and the legacy CSV parser (still deferred under ADR-0015).
 
 ## Alternatives considered
