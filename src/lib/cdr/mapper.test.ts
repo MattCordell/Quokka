@@ -200,7 +200,7 @@ describe('mapPlanDetail: plans it rejects', () => {
   it('rejects a time-of-use pricing model whose tariff period is a single rate', () => {
     const body = minimalSingleRate();
     body.data.electricityContract.pricingModel = 'TIME_OF_USE_CONT_LOAD';
-    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unsupported' });
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
   });
 
   it('rejects more than one tariff period (seasonal)', () => {
@@ -552,10 +552,24 @@ describe('mapPlanDetail: time of use', () => {
     expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
   });
 
-  it('refuses a time-of-use tariff period under a single-rate pricing model', () => {
+  it('says the pricing model and rate structure disagree, when they do', () => {
     const body = readFixture('tou-plan.json');
     body.data.electricityContract.pricingModel = 'SINGLE_RATE';
-    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unsupported' });
+    const result = mapPlanDetail(body);
+    expect(result).toMatchObject({ ok: false, kind: 'unexpected' });
+    if (!result.ok) {
+      expect(result.message).toContain('SINGLE_RATE');
+      expect(result.message).toContain('timeOfUseRates');
+      expect(result.message).toContain('does not match');
+    }
+  });
+
+  it('keeps the "not supported" message for a pricing model Quokka does not handle', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.pricingModel = 'FLEXIBLE';
+    const result = mapPlanDetail(body);
+    expect(result).toMatchObject({ ok: false, kind: 'unsupported' });
+    if (!result.ok) expect(result.message).toContain('pricing model is not supported');
   });
 
   it('lists controlled load, demand charges and a stray single-rate block as not imported', () => {
@@ -599,7 +613,7 @@ describe('mapPlanDetail: time of use', () => {
     expect(notImported.filter((n) => n.includes('additionalInfo'))).toHaveLength(1);
   });
 
-  it('tells identical-looking windows apart and does not repeat one adjustment', () => {
+  it('lists one adjustment for windows with the same label and times', () => {
     const body = readFixture('tou-plan-inclusive-ends.json');
     const shoulder = body.data.electricityContract.tariffPeriod[0].timeOfUseRates[1];
     shoulder.timeOfUse.push({ ...shoulder.timeOfUse[2], days: ['SAT'] }); // same times, other days

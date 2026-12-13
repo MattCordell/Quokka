@@ -7,7 +7,7 @@
  * Band Coverage is deliberately not judged here. A TouPlan with a Gap or Overlap is still
  * returned, so the editor can show the named errors and block saving (analyzeCoverage).
  */
-import { normalizeInclusiveEnd, parseTime } from '../plan/coverage';
+import { isInclusiveEnd, normalizeInclusiveEnd } from '../plan/coverage';
 import { TOU_DAYS, type FlatPlan, type Plan, type TouBand, type TouPlan } from '../plan/types';
 import {
   FIELD_DAILY_SUPPLY_CHARGE,
@@ -196,17 +196,6 @@ function parseCdrTime(value: unknown, isEnd: boolean): string | null {
   return `${m[1]}:${m[2]}`;
 }
 
-/**
- * CDR publishes window ends as the last minute covered ("20:59"). Quokka stores half-open
- * [start, end) ends (ADR-0001), so an end one minute short of a grid mark is normalised up to it.
- * An end already on a grid mark ("21:00") is exclusive already and is left alone. Same test as
- * the JSON plan import (plan/transfer.ts).
- */
-function isInclusiveEnd(hhmm: string): boolean {
-  const minute = parseTime(hhmm);
-  return (minute + 1) % COVERAGE_INTERVAL_MINUTES === 0 && minute % COVERAGE_INTERVAL_MINUTES !== 0;
-}
-
 type TouMapResult =
   | { ok: true; bands: TouBand[]; adjustments: string[]; notImported: string[] }
   | { ok: false; kind: MapFailureKind; message: string };
@@ -308,7 +297,9 @@ function mapTouBands(period: Rec): TouMapResult {
           message: `A time window for "${label}" had a start or end time Quokka could not read.`,
         };
       }
-      if (isInclusiveEnd(endTime)) {
+      // CDR publishes the last minute covered ('20:59'); Quokka stores exclusive ends (ADR-0001).
+      // An end already on a grid mark is left alone.
+      if (isInclusiveEnd(endTime, COVERAGE_INTERVAL_MINUTES)) {
         const normalised = normalizeInclusiveEnd(endTime, COVERAGE_INTERVAL_MINUTES);
         adjustments.add(
           `${label} ${startTime} to ${endTime}: ${endTime} is the last minute covered, so the end was changed to ${normalised}.`,
@@ -370,13 +361,18 @@ export function mapPlanDetail(body: unknown): MapResult {
       "This plan's rate structure is not supported (for example demand charges). Check the retailer's plan documents.",
     );
   }
-  const supportedModels = isTou
-    ? ['TIME_OF_USE', 'TIME_OF_USE_CONT_LOAD']
-    : ['SINGLE_RATE', 'SINGLE_RATE_CONT_LOAD'];
-  if (!supportedModels.includes(pricingModel)) {
+  const isTouModel = pricingModel === 'TIME_OF_USE' || pricingModel === 'TIME_OF_USE_CONT_LOAD';
+  const isSingleModel = pricingModel === 'SINGLE_RATE' || pricingModel === 'SINGLE_RATE_CONT_LOAD';
+  if (!isTouModel && !isSingleModel) {
     return fail(
       'unsupported',
       "This plan's pricing model is not supported (for example flexible or quota pricing). Check the retailer's plan documents.",
+    );
+  }
+  if (isTouModel !== isTou) {
+    return fail(
+      'unexpected',
+      `This plan's pricing model (${pricingModel}) does not match its rate structure (${String(period.rateBlockUType)}), so Quokka cannot tell how it is priced. Check the retailer's plan documents.`,
     );
   }
   if (period.dailySupplyChargeType === 'BAND') {
