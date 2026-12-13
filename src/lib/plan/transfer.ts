@@ -18,7 +18,7 @@ import {
   type TouBand,
   type TouDay,
 } from './types';
-import { analyzeCoverage, normalizeInclusiveEnd, parseTime } from './coverage';
+import { analyzeCoverage, isInclusiveEnd, normalizeInclusiveEnd } from './coverage';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -353,10 +353,7 @@ function buildCandidate(
     }
   } else if (plan.type === 'time_of_use') {
     const touBands = plan.touBands.map((band, i) => {
-      const endMinute = parseTime(band.endTime);
-      const isInclusiveEnd =
-        (endMinute + 1) % intervalMinutes === 0 && endMinute % intervalMinutes !== 0;
-      if (!isInclusiveEnd) return band;
+      if (!isInclusiveEnd(band.endTime, intervalMinutes)) return band;
       const normalised = normalizeInclusiveEnd(band.endTime, intervalMinutes);
       issues.push({
         type: 'inclusive-end-normalised',

@@ -535,8 +535,8 @@
           {/if}
           {#if coverage && !coverage.ok}
             <p role="alert">
-              The time bands have a gap or overlap, listed under the bands below. Fix them before
-              you can create the plan.
+              The time bands have problems, listed under the bands below. Fix them before you can
+              create the plan.
             </p>
           {/if}
           {#if emeReview.notImported.length > 0}

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeCoverage,
   formatTime,
+  isInclusiveEnd,
   normalizeInclusiveEnd,
   parseTime,
   slotInBand,
@@ -42,6 +43,26 @@ describe('slotInBand', () => {
     expect(slotInBand(0, 960, 960)).toBe(false);
     expect(slotInBand(960, 960, 960)).toBe(false);
     expect(slotInBand(1439, 960, 960)).toBe(false);
+  });
+});
+
+describe('isInclusiveEnd', () => {
+  it('is true one minute short of a grid mark', () => {
+    expect(isInclusiveEnd('20:59', 30)).toBe(true);
+    expect(isInclusiveEnd('20:29', 30)).toBe(true);
+    expect(isInclusiveEnd('23:59', 30)).toBe(true);
+  });
+
+  it('is false for an end already on a mark, a misaligned end, and the 24:00 sentinel', () => {
+    expect(isInclusiveEnd('21:00', 30)).toBe(false);
+    expect(isInclusiveEnd('21:30', 30)).toBe(false);
+    expect(isInclusiveEnd('20:45', 30)).toBe(false);
+    expect(isInclusiveEnd('24:00', 30)).toBe(false);
+  });
+
+  it('follows the interval length', () => {
+    expect(isInclusiveEnd('20:14', 15)).toBe(true);
+    expect(isInclusiveEnd('20:14', 30)).toBe(false);
   });
 });
 
