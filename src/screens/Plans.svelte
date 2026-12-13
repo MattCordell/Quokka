@@ -4,7 +4,6 @@
     DISCOUNT_COMPONENTS,
     TOU_DAYS,
     type Discount,
-    type FlatPlan,
     type Plan,
     type TouBand,
   } from '../lib/plan/types';
@@ -99,8 +98,10 @@
   let emeInput = $state('');
   let emeBusy = $state(false);
   let emeError = $state<string | null>(null);
-  type EmeImport = { plan: FlatPlan; notImported: string[] };
-  let emeReview = $state<{ name: string; notImported: string[] } | null>(null);
+  type EmeImport = { plan: Plan; notImported: string[]; adjustments: string[] };
+  let emeReview = $state<{ name: string; notImported: string[]; adjustments: string[] } | null>(
+    null,
+  );
   // An import that arrived while the form held unsaved work; applied only if the user agrees.
   let emePending = $state<EmeImport | null>(null);
 
@@ -177,7 +178,12 @@
       emeInput = '';
       // Checked after the request finishes, so edits made while it was in flight count too.
       if (formIsPristine()) applyEmeImport(result);
-      else emePending = { plan: result.plan, notImported: result.notImported };
+      else
+        emePending = {
+          plan: result.plan,
+          notImported: result.notImported,
+          adjustments: result.adjustments,
+        };
     } finally {
       emeBusy = false;
     }
@@ -188,7 +194,11 @@
     editingId = null;
     form = planToForm(imported.plan);
     emePending = null;
-    emeReview = { name: imported.plan.name, notImported: imported.notImported };
+    emeReview = {
+      name: imported.plan.name,
+      notImported: imported.notImported,
+      adjustments: imported.adjustments,
+    };
   }
 
   function addBand() {
@@ -486,8 +496,8 @@
       </button>
     </form>
     <p class="note">
-      Single-rate plans only for now. The plan opens in the form below for you to review. Nothing is
-      saved until you create the plan.
+      Single-rate and time-of-use plans with the same rates all year. The plan opens in the form
+      below for you to review. Nothing is saved until you create the plan.
     </p>
 
     <div aria-live="polite">
@@ -512,6 +522,23 @@
             Imported "{emeReview.name}" into the form below. Rates are GST-inclusive. Review it,
             then choose Create plan to save it.
           </p>
+          {#if emeReview.adjustments.length > 0}
+            <p>
+              Changed while importing. Retailers list the last minute a rate applies, and Quokka
+              uses the time it stops:
+            </p>
+            <ul>
+              {#each emeReview.adjustments as item, i (i)}
+                <li>{item}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if coverage && !coverage.ok}
+            <p role="alert">
+              The time bands have problems, listed under the bands below. Fix them before you can
+              create the plan.
+            </p>
+          {/if}
           {#if emeReview.notImported.length > 0}
             <p>Not imported, check the retailer's plan documents:</p>
             <ul>

@@ -27,6 +27,8 @@ export interface GstRow {
 export const FIELD_DAILY_SUPPLY_CHARGE = 'electricityContract.tariffPeriod[].dailySupplyCharge';
 export const FIELD_SINGLE_RATE_UNIT_PRICE =
   'electricityContract.tariffPeriod[].singleRate.rates[].unitPrice';
+export const FIELD_TOU_UNIT_PRICE =
+  'electricityContract.tariffPeriod[].timeOfUseRates[].rates[].unitPrice';
 
 export const GST_MAPPING: readonly GstRow[] = [
   {
@@ -42,6 +44,13 @@ export const GST_MAPPING: readonly GstRow[] = [
     cdsVersion: CDS_VERSION,
     source:
       'EnergyPlanControlledLoadV2_singleRate_rates.unitPrice (shared by tariffPeriod.singleRate.rates): "Unit price of usage per measure unit (exclusive of GST)."',
+  },
+  {
+    cdrField: FIELD_TOU_UNIT_PRICE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanTariffPeriodV2_timeOfUseRates.rates items are EnergyPlanControlledLoadV2_singleRate_rates, so unitPrice reads: "Unit price of usage per measure unit (exclusive of GST)." Read from the 1.36.0 schema for this row, not copied from the single-rate row.',
   },
 ];
 

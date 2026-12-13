@@ -3,7 +3,7 @@
  * the plan, map it. Every failure carries a message fit to show the user; manual plan entry
  * stays available in every case (ADR-0018). Nothing here saves anything.
  */
-import type { FlatPlan } from '../plan/types';
+import type { Plan } from '../plan/types';
 import { lookupBrandPath } from './brandPaths';
 import { fetchPlanDetail, type FetchFn } from './client';
 import { parsePlanLink } from './link';
@@ -16,12 +16,11 @@ export type ImportFailureKind =
   | 'not-found'
   | 'http'
   | 'bad-body'
-  | 'time-of-use'
   | 'unsupported'
   | 'unexpected';
 
 export type EmeImportResult =
-  | { ok: true; plan: FlatPlan; notImported: string[] }
+  | { ok: true; plan: Plan; notImported: string[]; adjustments: string[] }
   | { ok: false; kind: ImportFailureKind; message: string };
 
 const MANUAL = 'You can still enter the plan manually below.';

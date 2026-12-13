@@ -27,7 +27,7 @@ The cost of imported energy. Flat: `kWh × rate`. **TOU**: sum over **TOU Bands*
 A **Tariff** whose usage rate depends on *when* energy was imported, defined as a set of **TOU Bands**.
 
 ### TOU Band
-One rate that applies to a set of (day-of-week, time-of-day) slots: `{label, start_time, end_time, rate, days[]}`, where the span is **half-open `[start, end)`** with boundaries aligned to the register **Interval Length** ([ADR-0001](adr/0001-tou-band-boundary-model.md)). `days` is an explicit list of `MON`..`SUN` (not weekday/weekend shorthand), matching the CDR schema. Bands may wrap midnight.
+One rate that applies to a set of (day-of-week, time-of-day) slots: `{label, start_time, end_time, rate, days[]}`, where the span is **half-open `[start, end)`** with boundaries aligned to the register **Interval Length** ([ADR-0001](adr/0001-tou-band-boundary-model.md)). `days` is an explicit list of `MON`..`SUN` (not weekday/weekend shorthand), matching the CDR schema. Bands may wrap midnight. A CDR time-of-use import maps each `timeOfUse` window to one band, so a CDR rate with several windows becomes several bands with the same label; the CDR's inclusive ends (`20:59`) are normalised to exclusive ones (`21:00`) and reported to the user.
 
 ### Band Coverage (invariant)
 The rule that a valid **TOU** tariff's bands cover every moment of all 168 hours of the week exactly once — no **Gap**, no **Overlap**. Checked on the finite set of interval-length slots across the circular weekly timeline before a Plan can be saved ([ADR-0001](adr/0001-tou-band-boundary-model.md)).
