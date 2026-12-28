@@ -7,6 +7,7 @@ import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
   FIELD_DAILY_SUPPLY_CHARGE,
+  FIELD_FEED_IN_UNIT_PRICE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
   FIELD_TOU_UNIT_PRICE,
   GST_MAPPING,
@@ -40,6 +41,7 @@ describe('GST mapping table', () => {
     expect(fields).toContain(FIELD_TOU_UNIT_PRICE);
     expect(fields).toContain(FIELD_CL_UNIT_PRICE);
     expect(fields).toContain(FIELD_CL_DAILY_SUPPLY_CHARGE);
+    expect(fields).toContain(FIELD_FEED_IN_UNIT_PRICE);
     for (const row of GST_MAPPING) {
       expect(row.cdsVersion).toBe(CDS_VERSION);
       expect(row.source).not.toBe('');
@@ -53,6 +55,10 @@ describe('GST mapping table', () => {
     // 0.2416 * 1.1 * 100 = 26.576 (kept to the thousandth of a cent, and free of float noise)
     expect(dollarsToInclusiveCents(FIELD_SINGLE_RATE_UNIT_PRICE, 0.2416)).toBe(26.576);
     expect(dollarsToInclusiveCents(FIELD_DAILY_SUPPLY_CHARGE, 1.6583)).toBe(182.413);
+  });
+
+  it('uses the feed-in price as published, with no GST added', () => {
+    expect(dollarsToInclusiveCents(FIELD_FEED_IN_UNIT_PRICE, 0.03)).toBe(3);
   });
 
   it('throws for a field with no row, so a new field cannot skip the GST decision', () => {
@@ -71,7 +77,7 @@ describe('mapPlanDetail: single rate', () => {
       supply: { generalCentsPerDay: 110, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 27.5 },
       controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
-      feedInRateCentsPerKwh: 0,
+      feedInRateCentsPerKwh: 5,
       discounts: [],
     });
   });
@@ -86,7 +92,6 @@ describe('mapPlanDetail: single rate', () => {
     const result = mapPlanDetail(readFixture('single-rate-plan.json'));
     if (!result.ok) throw new Error(result.message);
     expect(result.notImported).toEqual([
-      'Solar feed-in tariff (feed-in rate left at 0)',
       'Fees such as payment processing or late payment',
       'Green power charges',
       'Eligibility conditions',
@@ -809,5 +814,138 @@ describe('mapPlanDetail: controlled load', () => {
     expect(result.plan.controlledLoad.cl2RateCentsPerKwh).toBe(22);
     expect(result.plan.supply.cl2CentsPerDay).toBe(5.5);
     expect(result.notes).toEqual([BOTH_CL_NOTE(22, 5.5)]);
+  });
+});
+
+/** A CDR feed-in entry with one flat rate. */
+function fit(name: string, unitPrice: string, payerType = 'RETAILER'): any {
+  return {
+    displayName: name,
+    scheme: 'OTHER',
+    payerType,
+    tariffUType: 'singleTariff',
+    singleTariff: { rates: [{ unitPrice, measureUnit: 'KWH' }] },
+  };
+}
+
+function withFeedIn(entries: unknown): any {
+  const body = minimalSingleRate();
+  body.data.electricityContract.solarFeedInTariff = entries;
+  return body;
+}
+
+const FEED_IN_LEFT = 'Solar feed-in tariff (feed-in rate left at 0)';
+
+describe('mapPlanDetail: solar feed-in', () => {
+  it("imports the retailer's single rate as published", () => {
+    const result = mapOk(readFixture('controlled-load-feed-in-plan.json'));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(6);
+    expect(result.notImported).toEqual([]);
+  });
+
+  it('adds no flag when the plan lists no feed-in tariff', () => {
+    for (const none of [undefined, []]) {
+      const result = mapOk(withFeedIn(none));
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notImported).toEqual([]);
+    }
+  });
+
+  it('flags a government tariff separately and still imports the retailer rate', () => {
+    const result = mapOk(
+      withFeedIn([fit('Solar Bonus', '0.4400', 'GOVERNMENT'), fit('Standard', '0.0500')]),
+    );
+    expect(result.plan.feedInRateCentsPerKwh).toBe(5);
+    expect(result.notImported).toEqual([
+      'Government solar feed-in tariff "Solar Bonus" (not added to the feed-in rate)',
+    ]);
+  });
+
+  it('leaves the rate at 0 when only a government tariff is listed', () => {
+    const result = mapOk(withFeedIn([fit('Solar Bonus', '0.4400', 'GOVERNMENT')]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      'Government solar feed-in tariff "Solar Bonus" (not added to the feed-in rate)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it('flags a stepped feed-in published as two entries, and the unsupported controlled load', () => {
+    const result = mapOk(readFixture('controlled-load-feed-in-unsupported.json'));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.plan.controlledLoad).toEqual({ cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 });
+    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
+    expect(result.notes).toEqual([]);
+    expect(result.notImported).toEqual([
+      'Controlled load "Flexible hot water" (time-of-use rates)',
+      'Controlled load rates and supply charges (CL1 and CL2 left at 0)',
+      'Government solar feed-in tariff "Example government scheme" (not added to the feed-in rate)',
+      '2 retailer solar feed-in tariffs, such as stepped or time-varying rates ("First units feed-in", "Remaining feed-in")',
+      FEED_IN_LEFT,
+    ]);
+    expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
+  });
+
+  it.each([
+    ['time-varying rates', (e: any) => (e.tariffUType = 'timeVaryingTariffs')],
+    ['rate structure not recognised', (e: any) => (e.tariffUType = 'somethingElse')],
+    ['rate structure not recognised', (e: any) => delete e.singleTariff],
+    ['stepped rates', (e: any) => e.singleTariff.rates.push({ unitPrice: '0.03' })],
+    ['stepped rates', (e: any) => (e.singleTariff.rates[0].volume = 10)],
+    ['not priced per kWh', (e: any) => (e.singleTariff.rates[0].measureUnit = 'DAYS')],
+    ['the rate could not be read', (e: any) => (e.singleTariff.rates = [])],
+    ['the rate could not be read', (e: any) => (e.singleTariff.rates[0].unitPrice = 'abc')],
+  ])('flags a feed-in tariff it cannot represent (%s)', (reason, mutate) => {
+    const entry = fit('Standard', '0.0500');
+    mutate(entry);
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      `Solar feed-in tariff "Standard" (${reason})`,
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it.each([
+    ['not a list', { displayName: 'x' }],
+    ['a list of junk', ['junk']],
+  ])('flags feed-in data that is %s', (_name, value) => {
+    expect(mapOk(withFeedIn(value)).notImported).toEqual([
+      'Solar feed-in tariff "Feed-in 1" (could not be read)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it('does not treat an unrecognised payer as the retailer', () => {
+    const result = mapOk(withFeedIn([fit('Odd', '0.0500', 'NEIGHBOUR')]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      'Solar feed-in tariff "Odd" (payer not recognised)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it('flags unknown fields inside a feed-in tariff it imports', () => {
+    const entry = fit('Standard', '0.0500');
+    entry.cap = '10';
+    entry.singleTariff.dailyCap = '10';
+    entry.singleTariff.rates[0].bonus = '0.01';
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(5);
+    expect(result.notImported).toEqual([
+      'Other solar feed-in detail: cap',
+      'Other solar feed-in single tariff detail: dailyCap',
+      'Other solar feed-in rate detail: bonus',
+    ]);
+  });
+
+  it('notes a stated end date on the feed-in rate', () => {
+    const entry = fit('Standard', '0.0500');
+    entry.endDate = '2027-06-30';
+    expect(mapOk(withFeedIn([entry])).notes).toEqual([
+      'The feed-in rate "Standard" is published as ending on 2027-06-30. Check that it is still current.',
+    ]);
+    entry.endDate = '9999-12-31';
+    expect(mapOk(withFeedIn([entry])).notes).toEqual([]);
   });
 });
