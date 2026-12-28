@@ -13,6 +13,7 @@ import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
   FIELD_DAILY_SUPPLY_CHARGE,
+  FIELD_FEED_IN_UNIT_PRICE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
   FIELD_TOU_UNIT_PRICE,
   dollarsToInclusiveCents,
@@ -58,9 +59,8 @@ function isPresent(value: unknown): boolean {
 }
 
 // Parts of the electricity contract that carry money or conditions Quokka cannot represent yet.
-// Listed to the user when present. Controlled load has its own mapper below.
+// Listed to the user when present. Controlled load and solar feed-in have mappers below.
 const NOT_IMPORTED_CONTRACT_PARTS: ReadonlyArray<readonly [string, string]> = [
-  ['solarFeedInTariff', 'Solar feed-in tariff (feed-in rate left at 0)'],
   ['discounts', 'Discounts (none added)'],
   ['incentives', 'Incentives such as sign-up credits'],
   ['fees', 'Fees such as payment processing or late payment'],
@@ -88,6 +88,7 @@ const MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS = new Set([
   'termType',
   'benefitPeriod',
   'controlledLoad', // mapControlledLoad
+  'solarFeedInTariff', // mapFeedIn
   ...NOT_IMPORTED_CONTRACT_PARTS.map(([key]) => key),
 ]);
 
@@ -159,6 +160,17 @@ const KNOWN_CONTROLLED_LOAD_SINGLE_RATE_KEYS = new Set([
   'dailySupplyCharge',
   'rates',
 ]);
+const KNOWN_FEED_IN_KEYS = new Set([
+  'displayName',
+  'description',
+  'startDate',
+  'endDate',
+  'scheme',
+  'payerType',
+  'tariffUType',
+  'singleTariff',
+]);
+const KNOWN_SINGLE_TARIFF_KEYS = new Set(['period', 'rates']);
 const COVERAGE_INTERVAL_MINUTES = 30;
 /** The end date the CDR uses for "no end". */
 const OPEN_END_DATE = '9999-12-31';
@@ -470,6 +482,76 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   };
 }
 
+interface FeedInMapResult {
+  rateCentsPerKwh: number;
+  notes: string[];
+  notImported: string[];
+}
+
+/**
+ * The retailer's feed-in rate, when it is one flat rate (#77). Stepped feed-in is published as
+ * two retailer tariffs, so more than one is never merged or picked from. A government scheme is
+ * paid separately and does not block the retailer's rate.
+ */
+function mapFeedIn(value: unknown): FeedInMapResult {
+  const entries = entryList(value);
+  const retailer: { entry: Rec; name: string }[] = [];
+  const notImported = new Set<string>();
+
+  for (const [index, entry] of entries.entries()) {
+    const name = entryName(entry, `Feed-in ${index + 1}`);
+    if (!isRecord(entry)) {
+      notImported.add(`Solar feed-in tariff "${name}" (could not be read)`);
+    } else if (entry.payerType === 'RETAILER') {
+      retailer.push({ entry, name });
+    } else if (entry.payerType === 'GOVERNMENT') {
+      notImported.add(`Government solar feed-in tariff "${name}" (not added to the feed-in rate)`);
+    } else {
+      notImported.add(`Solar feed-in tariff "${name}" (payer not recognised)`);
+    }
+  }
+
+  const none = (): FeedInMapResult => {
+    if (entries.length > 0) notImported.add('Solar feed-in tariff (feed-in rate left at 0)');
+    return { rateCentsPerKwh: 0, notes: [], notImported: [...notImported] };
+  };
+  const refuse = (name: string, reason: string): FeedInMapResult => {
+    notImported.add(`Solar feed-in tariff "${name}" (${reason})`);
+    return none();
+  };
+
+  if (retailer.length === 0) return none();
+  if (retailer.length > 1) {
+    const names = retailer.map((r) => `"${r.name}"`).join(', ');
+    notImported.add(
+      `${retailer.length} retailer solar feed-in tariffs, such as stepped or time-varying rates (${names})`,
+    );
+    return none();
+  }
+
+  const { entry, name } = retailer[0];
+  if (entry.tariffUType === 'timeVaryingTariffs') return refuse(name, 'time-varying rates');
+  const singleTariff = entry.singleTariff;
+  if (entry.tariffUType !== 'singleTariff' || !isRecord(singleTariff)) {
+    return refuse(name, 'rate structure not recognised');
+  }
+  const price = parseSinglePrice(singleTariff.rates);
+  if (!price.ok) return refuse(name, price.reason);
+
+  for (const detail of [
+    ...otherDetails(entry, KNOWN_FEED_IN_KEYS, 'solar feed-in'),
+    ...otherDetails(singleTariff, KNOWN_SINGLE_TARIFF_KEYS, 'solar feed-in single tariff'),
+    ...otherDetails(price.rate, KNOWN_RATE_KEYS, 'solar feed-in rate'),
+  ]) {
+    notImported.add(detail);
+  }
+  return {
+    rateCentsPerKwh: dollarsToInclusiveCents(FIELD_FEED_IN_UNIT_PRICE, price.unitPrice),
+    notes: endDateNotes(entry, `The feed-in rate "${name}"`),
+    notImported: [...notImported],
+  };
+}
+
 export function mapPlanDetail(body: unknown): MapResult {
   const data = isRecord(body) ? body.data : undefined;
   if (!isRecord(data)) {
@@ -567,8 +649,9 @@ export function mapPlanDetail(body: unknown): MapResult {
   }
 
   const controlledLoad = mapControlledLoad(contract.controlledLoad);
-  const notes = [...controlledLoad.notes];
-  const notImported: string[] = [...controlledLoad.notImported];
+  const feedIn = mapFeedIn(contract.solarFeedInTariff);
+  const notes = [...controlledLoad.notes, ...feedIn.notes];
+  const notImported: string[] = [...controlledLoad.notImported, ...feedIn.notImported];
   for (const [key, label] of NOT_IMPORTED_CONTRACT_PARTS) {
     if (isPresent(contract[key])) notImported.push(label);
   }
@@ -598,7 +681,7 @@ export function mapPlanDetail(body: unknown): MapResult {
       cl1RateCentsPerKwh: controlledLoad.rateCentsPerKwh,
       cl2RateCentsPerKwh: controlledLoad.rateCentsPerKwh,
     },
-    feedInRateCentsPerKwh: 0,
+    feedInRateCentsPerKwh: feedIn.rateCentsPerKwh,
     discounts: [],
   };
 
