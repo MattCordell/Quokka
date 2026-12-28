@@ -474,6 +474,11 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
       `The plan publishes different controlled load prices, so the higher was used. Published, including GST: ${published}.`,
     );
   }
+  if (used.length < entries.length) {
+    chosen.push(
+      'Another controlled load on this plan could not be used (see "Not imported"). If that one is yours, enter its rate and supply charge.',
+    );
+  }
   return {
     rateCentsPerKwh: rate,
     supplyCentsPerDay: supply,
