@@ -725,7 +725,7 @@ describe('mapPlanDetail: controlled load', () => {
     expect(result.plan.supply.cl2CentsPerDay).toBe(11);
     expect(result.notes).toEqual([
       BOTH_CL_NOTE(22, 11),
-      'The plan publishes different controlled load prices, so the higher was used. Published, including GST: "Tariff 31" 19.8 c/kWh and 11 c/day; "Tariff 33" 22 c/kWh and 5.5 c/day.',
+      'The plan publishes different controlled load prices, so the higher rate and the higher supply charge were each used, even if they come from different tariffs. Published, including GST: "Tariff 31" 19.8 c/kWh and 11 c/day; "Tariff 33" 22 c/kWh and 5.5 c/day.',
     ]);
   });
 

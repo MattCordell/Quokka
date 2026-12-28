@@ -471,7 +471,7 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
       .map((u) => `"${u.name}" ${u.rate} c/kWh and ${u.supply} c/day`)
       .join('; ');
     chosen.push(
-      `The plan publishes different controlled load prices, so the higher was used. Published, including GST: ${published}.`,
+      `The plan publishes different controlled load prices, so the higher rate and the higher supply charge were each used, even if they come from different tariffs. Published, including GST: ${published}.`,
     );
   }
   if (used.length < entries.length) {
