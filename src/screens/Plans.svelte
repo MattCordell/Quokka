@@ -98,10 +98,8 @@
   let emeInput = $state('');
   let emeBusy = $state(false);
   let emeError = $state<string | null>(null);
-  type EmeImport = { plan: Plan; notImported: string[]; adjustments: string[] };
-  let emeReview = $state<{ name: string; notImported: string[]; adjustments: string[] } | null>(
-    null,
-  );
+  type EmeImport = { plan: Plan; notImported: string[]; adjustments: string[]; notes: string[] };
+  let emeReview = $state<(Omit<EmeImport, 'plan'> & { name: string }) | null>(null);
   // An import that arrived while the form held unsaved work; applied only if the user agrees.
   let emePending = $state<EmeImport | null>(null);
 
@@ -183,6 +181,7 @@
           plan: result.plan,
           notImported: result.notImported,
           adjustments: result.adjustments,
+          notes: result.notes,
         };
     } finally {
       emeBusy = false;
@@ -198,6 +197,7 @@
       name: imported.plan.name,
       notImported: imported.notImported,
       adjustments: imported.adjustments,
+      notes: imported.notes,
     };
   }
 
@@ -522,6 +522,14 @@
             Imported "{emeReview.name}" into the form below. Rates are GST-inclusive. Review it,
             then choose Create plan to save it.
           </p>
+          {#if emeReview.notes.length > 0}
+            <p>Check these before saving:</p>
+            <ul>
+              {#each emeReview.notes as item, i (i)}
+                <li>{item}</li>
+              {/each}
+            </ul>
+          {/if}
           {#if emeReview.adjustments.length > 0}
             <p>
               Changed while importing. Retailers list the last minute a rate applies, and Quokka
