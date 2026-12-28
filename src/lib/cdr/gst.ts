@@ -4,6 +4,9 @@
  * quoted exclusive of GST. One row per field, each citing the CDS version it was checked
  * against. Re-check this table whenever the CDS change. Do not infer a row from the PRD.
  *
+ * One row departs from the CDS wording on purpose: the solar feed-in unit price is used as
+ * published, because it is a credit and adding GST would overstate it (#77, ADR-0018).
+ *
  * Source for every row below: CDS Energy API swagger (cds_energy.json), version 1.36.0,
  * https://consumerdatastandardsaustralia.github.io/standards/
  */
@@ -13,7 +16,8 @@ export const CDS_VERSION = '1.36.0';
 /** AU GST rate, 10%. */
 export const GST_MULTIPLIER = 1.1;
 
-export type GstTreatment = 'exclusive' | 'inclusive';
+/** 'as-published' = no GST is added, whatever the CDS say; the row's source says why. */
+export type GstTreatment = 'exclusive' | 'inclusive' | 'as-published';
 
 export interface GstRow {
   /** Path of the field in a Get Generic Plan Detail response, relative to `data`. */
@@ -29,6 +33,13 @@ export const FIELD_SINGLE_RATE_UNIT_PRICE =
   'electricityContract.tariffPeriod[].singleRate.rates[].unitPrice';
 export const FIELD_TOU_UNIT_PRICE =
   'electricityContract.tariffPeriod[].timeOfUseRates[].rates[].unitPrice';
+
+export const FIELD_CL_UNIT_PRICE =
+  'electricityContract.controlledLoad[].singleRate.rates[].unitPrice';
+export const FIELD_CL_DAILY_SUPPLY_CHARGE =
+  'electricityContract.controlledLoad[].singleRate.dailySupplyCharge';
+export const FIELD_FEED_IN_UNIT_PRICE =
+  'electricityContract.solarFeedInTariff[].singleTariff.rates[].unitPrice';
 
 export const GST_MAPPING: readonly GstRow[] = [
   {
@@ -51,6 +62,27 @@ export const GST_MAPPING: readonly GstRow[] = [
     cdsVersion: CDS_VERSION,
     source:
       'EnergyPlanTariffPeriodV2_timeOfUseRates.rates items are EnergyPlanControlledLoadV2_singleRate_rates, so unitPrice reads: "Unit price of usage per measure unit (exclusive of GST)." Read from the 1.36.0 schema for this row, not copied from the single-rate row.',
+  },
+  {
+    cdrField: FIELD_CL_UNIT_PRICE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanControlledLoadV2_singleRate_rates.unitPrice: "Unit price of usage per measure unit (exclusive of GST)."',
+  },
+  {
+    cdrField: FIELD_CL_DAILY_SUPPLY_CHARGE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanControlledLoadV2_singleRate.dailySupplyCharge: "The daily supply charge (exclusive of GST) for this controlled load tier."',
+  },
+  {
+    cdrField: FIELD_FEED_IN_UNIT_PRICE,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanSolarFeedInTariffV3_singleTariff_rates.unitPrice: "Unit price of usage per measure unit (exclusive of GST)." Departure (#77): the published value is used with no x1.1. A household credit normally carries no GST; some retailers (Origin, Red Energy, GloBird) describe the published value as GST-inclusive "if any", others (EnergyAustralia, AGL, Alinta) as "excl. GST". Adding GST would overstate the credit.',
   },
 ];
 
