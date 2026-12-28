@@ -36,10 +36,10 @@ The rule that a valid **TOU** tariff's bands cover every moment of all 168 hours
 **Gap**: a time slot no **TOU Band** covers (usage there has no rate). **Overlap**: a slot two bands cover (usage there is double-rated). Both must be impossible to save.
 
 ### Controlled Load (CL)
-A separately-metered circuit (e.g. hot water) on its own **Register**, billed at a flat rate regardless of time, with its own **Supply Charge**. Up to two (CL1, CL2).
+A separately-metered circuit (e.g. hot water) on its own **Register**, billed at a flat rate regardless of time, with its own **Supply Charge**. Up to two (CL1, CL2). A CDR import writes one controlled load rate and supply charge to both CL1 and CL2, using the higher if the plan's prices differ, and tells the user.
 
 ### Feed-in Rate
-A single flat c/kWh credit applied to exported (**Generation**) energy. No TOU feed-in in V1.
+A single flat c/kWh credit applied to exported (**Generation**) energy. No TOU feed-in in V1. A CDR import fills it only from a single flat retailer tariff, using the published value with no GST added; government schemes, stepped and time-varying feed-in are flagged.
 
 ### Discount
 A reduction on a **Plan**, modelled as **guaranteed** (always applied) vs **conditional** (best-case only), each with its own components (default usage + supply, excluding the **Solar Credit**). Record shape: `{id, label, kind: guaranteed|conditional, percent, components: [usage|supply, ...]}` — `usage` means combined General + CL1 + CL2 usage cost (the same combined-usage convention as the **Supply Charge**, ADR-0002). Multiple discounts on one Plan are additive, never compounded. Produces two **Bill** totals — guaranteed and best-case ([ADR-0007](adr/0007-discount-guaranteed-vs-conditional.md)).

@@ -20,7 +20,7 @@ export type ImportFailureKind =
   | 'unexpected';
 
 export type EmeImportResult =
-  | { ok: true; plan: Plan; notImported: string[]; adjustments: string[] }
+  | { ok: true; plan: Plan; notImported: string[]; adjustments: string[]; notes: string[] }
   | { ok: false; kind: ImportFailureKind; message: string };
 
 const MANUAL = 'You can still enter the plan manually below.';
