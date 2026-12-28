@@ -4,7 +4,10 @@ import { analyzeCoverage } from '../plan/coverage';
 import { validatePlanShape, type TouPlan } from '../plan/types';
 import {
   CDS_VERSION,
+  FIELD_CL_DAILY_SUPPLY_CHARGE,
+  FIELD_CL_UNIT_PRICE,
   FIELD_DAILY_SUPPLY_CHARGE,
+  FIELD_FEED_IN_UNIT_PRICE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
   FIELD_TOU_UNIT_PRICE,
   GST_MAPPING,
@@ -36,6 +39,9 @@ describe('GST mapping table', () => {
     expect(fields).toContain(FIELD_DAILY_SUPPLY_CHARGE);
     expect(fields).toContain(FIELD_SINGLE_RATE_UNIT_PRICE);
     expect(fields).toContain(FIELD_TOU_UNIT_PRICE);
+    expect(fields).toContain(FIELD_CL_UNIT_PRICE);
+    expect(fields).toContain(FIELD_CL_DAILY_SUPPLY_CHARGE);
+    expect(fields).toContain(FIELD_FEED_IN_UNIT_PRICE);
     for (const row of GST_MAPPING) {
       expect(row.cdsVersion).toBe(CDS_VERSION);
       expect(row.source).not.toBe('');
@@ -49,6 +55,10 @@ describe('GST mapping table', () => {
     // 0.2416 * 1.1 * 100 = 26.576 (kept to the thousandth of a cent, and free of float noise)
     expect(dollarsToInclusiveCents(FIELD_SINGLE_RATE_UNIT_PRICE, 0.2416)).toBe(26.576);
     expect(dollarsToInclusiveCents(FIELD_DAILY_SUPPLY_CHARGE, 1.6583)).toBe(182.413);
+  });
+
+  it('uses the feed-in price as published, with no GST added', () => {
+    expect(dollarsToInclusiveCents(FIELD_FEED_IN_UNIT_PRICE, 0.03)).toBe(3);
   });
 
   it('throws for a field with no row, so a new field cannot skip the GST decision', () => {
@@ -67,7 +77,7 @@ describe('mapPlanDetail: single rate', () => {
       supply: { generalCentsPerDay: 110, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 27.5 },
       controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
-      feedInRateCentsPerKwh: 0,
+      feedInRateCentsPerKwh: 5,
       discounts: [],
     });
   });
@@ -82,7 +92,6 @@ describe('mapPlanDetail: single rate', () => {
     const result = mapPlanDetail(readFixture('single-rate-plan.json'));
     if (!result.ok) throw new Error(result.message);
     expect(result.notImported).toEqual([
-      'Solar feed-in tariff (feed-in rate left at 0)',
       'Fees such as payment processing or late payment',
       'Green power charges',
       'Eligibility conditions',
@@ -106,7 +115,8 @@ describe('mapPlanDetail: single rate', () => {
     if (!result.ok) throw new Error(result.message);
     expect(result.notImported).toEqual(
       expect.arrayContaining([
-        'Controlled load rates and supply charges (CL1/CL2 left at 0)',
+        'Controlled load "CL1" (rate structure not recognised)',
+        'Controlled load rates and supply charges (CL1 and CL2 left at 0)',
         'Discounts (none added)',
         'Incentives such as sign-up credits',
         'Metering charges',
@@ -582,7 +592,7 @@ describe('mapPlanDetail: time of use', () => {
     const { notImported } = mapTou(body);
     expect(notImported).toEqual(
       expect.arrayContaining([
-        'Controlled load rates and supply charges (CL1/CL2 left at 0)',
+        'Controlled load rates and supply charges (CL1 and CL2 left at 0)',
         'Demand charges',
         'Other tariff period detail: singleRate',
       ]),
@@ -635,5 +645,310 @@ describe('mapPlanDetail: time of use', () => {
     const result = mapPlanDetail(readFixture('single-rate-plan.json'));
     if (!result.ok) throw new Error(result.message);
     expect(result.adjustments).toEqual([]);
+  });
+});
+
+/** A CDR controlled load entry with one rate, as live responses publish it. */
+function cl(name: string, unitPrice: string, dailySupplyCharge?: string): any {
+  return {
+    displayName: name,
+    rateBlockUType: 'singleRate',
+    singleRate: {
+      displayName: name,
+      ...(dailySupplyCharge === undefined ? {} : { dailySupplyCharge }),
+      rates: [{ unitPrice, measureUnit: 'KWH' }],
+    },
+  };
+}
+
+function mapOk(body: unknown) {
+  const result = mapPlanDetail(body);
+  if (!result.ok) throw new Error(result.message);
+  return result;
+}
+
+function withControlledLoad(entries: unknown): any {
+  const body = minimalSingleRate();
+  body.data.electricityContract.pricingModel = 'SINGLE_RATE_CONT_LOAD';
+  body.data.electricityContract.controlledLoad = entries;
+  return body;
+}
+
+const BOTH_CL_NOTE = (rate: number, supply: number) =>
+  `One controlled load rate (${rate} c/kWh) and supply charge (${supply} c/day) were used for both CL1 and CL2. If your current bill shows two different controlled load tariffs, check these values and edit them.`;
+
+describe('mapPlanDetail: controlled load', () => {
+  it('fills CL1 and CL2 from the one controlled load, GST-inclusive, and says so', () => {
+    const result = mapOk(readFixture('controlled-load-feed-in-plan.json'));
+    expect(result.plan.controlledLoad).toEqual({
+      cl1RateCentsPerKwh: 19.8,
+      cl2RateCentsPerKwh: 19.8,
+    });
+    expect(result.plan.supply).toEqual({
+      generalCentsPerDay: 110,
+      cl1CentsPerDay: 5.5,
+      cl2CentsPerDay: 5.5,
+    });
+    expect(result.notes).toEqual([BOTH_CL_NOTE(19.8, 5.5)]);
+    expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
+  });
+
+  it('adds no note and no flag when the plan lists no controlled load', () => {
+    for (const none of [undefined, []]) {
+      const result = mapOk(withControlledLoad(none));
+      expect(result.notes).toEqual([]);
+      expect(result.notImported).toEqual([]);
+      expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(0);
+    }
+  });
+
+  it('gives one note for two controlled loads with equal prices', () => {
+    const result = mapOk(
+      withControlledLoad([cl('Tariff 31', '0.2000', '0'), cl('Tariff 33', '0.2000', '0')]),
+    );
+    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.notes).toEqual([BOTH_CL_NOTE(22, 0)]);
+  });
+
+  it('uses the higher rate and the higher supply charge, and lists every published price', () => {
+    const result = mapOk(
+      withControlledLoad([
+        cl('Tariff 31', '0.1800', '0.1000'),
+        cl('Tariff 33', '0.2000', '0.0500'),
+      ]),
+    );
+    expect(result.plan.controlledLoad).toEqual({
+      cl1RateCentsPerKwh: 22,
+      cl2RateCentsPerKwh: 22,
+    });
+    expect(result.plan.supply.cl1CentsPerDay).toBe(11);
+    expect(result.plan.supply.cl2CentsPerDay).toBe(11);
+    expect(result.notes).toEqual([
+      BOTH_CL_NOTE(22, 11),
+      'The plan publishes different controlled load prices, so the higher rate and the higher supply charge were each used, even if they come from different tariffs. Published, including GST: "Tariff 31" 19.8 c/kWh and 11 c/day; "Tariff 33" 22 c/kWh and 5.5 c/day.',
+    ]);
+  });
+
+  it('treats a missing supply charge as 0', () => {
+    const result = mapOk(withControlledLoad([cl('CL1', '0.2000')]));
+    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
+    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.notImported).toEqual([]);
+  });
+
+  it.each([
+    ['time-of-use rates', (e: any) => (e.rateBlockUType = 'timeOfUseRates')],
+    ['rate structure not recognised', (e: any) => (e.rateBlockUType = 'somethingElse')],
+    ['rate structure not recognised', (e: any) => delete e.singleRate],
+    ['stepped rates', (e: any) => e.singleRate.rates.push({ unitPrice: '0.3' })],
+    ['stepped rates', (e: any) => (e.singleRate.rates[0].volume = 10)],
+    ['not priced per kWh', (e: any) => (e.singleRate.rates[0].measureUnit = 'DAYS')],
+    ['the rate could not be read', (e: any) => (e.singleRate.rates = [])],
+    ['the rate could not be read', (e: any) => (e.singleRate.rates[0].unitPrice = 'abc')],
+    ['the daily supply charge could not be read', (e: any) => (e.singleRate.dailySupplyCharge = 1)],
+  ])('flags a controlled load it cannot use (%s) without failing the import', (reason, mutate) => {
+    const entry = cl('Hot water', '0.2000', '0.0500');
+    mutate(entry);
+    const result = mapOk(withControlledLoad([entry]));
+    expect(result.plan.controlledLoad).toEqual({ cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 });
+    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
+    expect(result.notes).toEqual([]);
+    expect(result.notImported).toEqual([
+      `Controlled load "Hot water" (${reason})`,
+      'Controlled load rates and supply charges (CL1 and CL2 left at 0)',
+    ]);
+  });
+
+  it('still imports a usable controlled load beside an unusable one, and says one was left out', () => {
+    const stepped = cl('Stepped', '0.9000');
+    stepped.singleRate.rates[0].volume = 10;
+    const result = mapOk(withControlledLoad([stepped, cl('Plain', '0.2000', '0.0500')]));
+    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.notes).toEqual([
+      BOTH_CL_NOTE(22, 5.5),
+      'Another controlled load on this plan could not be used (see "Not imported"). If that one is yours, enter its rate and supply charge.',
+    ]);
+    expect(result.notImported).toEqual(['Controlled load "Stepped" (stepped rates)']);
+  });
+
+  it.each([
+    ['not a list', { displayName: 'CL1' }],
+    ['a list of junk', ['junk']],
+  ])('flags controlled load data that is %s', (_name, value) => {
+    const result = mapOk(withControlledLoad(value));
+    expect(result.notImported).toEqual([
+      'Controlled load "Controlled load 1" (could not be read)',
+      'Controlled load rates and supply charges (CL1 and CL2 left at 0)',
+    ]);
+  });
+
+  it('flags unknown fields inside a controlled load it imports', () => {
+    const entry = cl('CL1', '0.2000');
+    entry.surcharge = '0.01';
+    entry.singleRate.rebate = '0.01';
+    entry.singleRate.rates[0].peakUnitPrice = '0.3';
+    const result = mapOk(withControlledLoad([entry]));
+    expect(result.notImported).toEqual([
+      'Other controlled load detail: surcharge',
+      'Other controlled load single rate detail: rebate',
+      'Other controlled load rate detail: peakUnitPrice',
+    ]);
+  });
+
+  it('notes a stated end date, but not the open-ended one', () => {
+    const entry = cl('CL1', '0.2000');
+    entry.startDate = '2025-07-01';
+    entry.endDate = '2027-06-30';
+    const result = mapOk(withControlledLoad([entry]));
+    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.notes).toContain(
+      'The controlled load price "CL1" is published as ending on 2027-06-30. Check that it is still current.',
+    );
+    entry.endDate = '9999-12-31';
+    expect(mapOk(withControlledLoad([entry])).notes).toEqual([BOTH_CL_NOTE(22, 0)]);
+  });
+
+  it('imports controlled load into a time-of-use plan too', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.pricingModel = 'TIME_OF_USE_CONT_LOAD';
+    body.data.electricityContract.controlledLoad = [cl('CL1', '0.2000', '0.0500')];
+    const result = mapOk(body);
+    expect(result.plan.type).toBe('time_of_use');
+    expect(result.plan.controlledLoad.cl2RateCentsPerKwh).toBe(22);
+    expect(result.plan.supply.cl2CentsPerDay).toBe(5.5);
+    expect(result.notes).toEqual([BOTH_CL_NOTE(22, 5.5)]);
+  });
+});
+
+/** A CDR feed-in entry with one flat rate. */
+function fit(name: string, unitPrice: string, payerType = 'RETAILER'): any {
+  return {
+    displayName: name,
+    scheme: 'OTHER',
+    payerType,
+    tariffUType: 'singleTariff',
+    singleTariff: { rates: [{ unitPrice, measureUnit: 'KWH' }] },
+  };
+}
+
+function withFeedIn(entries: unknown): any {
+  const body = minimalSingleRate();
+  body.data.electricityContract.solarFeedInTariff = entries;
+  return body;
+}
+
+const FEED_IN_LEFT = 'Solar feed-in tariff (feed-in rate left at 0)';
+
+describe('mapPlanDetail: solar feed-in', () => {
+  it("imports the retailer's single rate as published", () => {
+    const result = mapOk(readFixture('controlled-load-feed-in-plan.json'));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(6);
+    expect(result.notImported).toEqual([]);
+  });
+
+  it('adds no flag when the plan lists no feed-in tariff', () => {
+    for (const none of [undefined, []]) {
+      const result = mapOk(withFeedIn(none));
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notImported).toEqual([]);
+    }
+  });
+
+  it('flags a government tariff separately and still imports the retailer rate', () => {
+    const result = mapOk(
+      withFeedIn([fit('Solar Bonus', '0.4400', 'GOVERNMENT'), fit('Standard', '0.0500')]),
+    );
+    expect(result.plan.feedInRateCentsPerKwh).toBe(5);
+    expect(result.notImported).toEqual([
+      'Government solar feed-in tariff "Solar Bonus" (not added to the feed-in rate)',
+    ]);
+  });
+
+  it('leaves the rate at 0 when only a government tariff is listed', () => {
+    const result = mapOk(withFeedIn([fit('Solar Bonus', '0.4400', 'GOVERNMENT')]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      'Government solar feed-in tariff "Solar Bonus" (not added to the feed-in rate)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it('flags a stepped feed-in published as two entries, and the unsupported controlled load', () => {
+    const result = mapOk(readFixture('controlled-load-feed-in-unsupported.json'));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.plan.controlledLoad).toEqual({ cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 });
+    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
+    expect(result.notes).toEqual([]);
+    expect(result.notImported).toEqual([
+      'Controlled load "Flexible hot water" (time-of-use rates)',
+      'Controlled load rates and supply charges (CL1 and CL2 left at 0)',
+      'Government solar feed-in tariff "Example government scheme" (not added to the feed-in rate)',
+      '2 retailer solar feed-in tariffs, such as stepped or time-varying rates ("First units feed-in", "Remaining feed-in")',
+      FEED_IN_LEFT,
+    ]);
+    expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
+  });
+
+  it.each([
+    ['time-varying rates', (e: any) => (e.tariffUType = 'timeVaryingTariffs')],
+    ['rate structure not recognised', (e: any) => (e.tariffUType = 'somethingElse')],
+    ['rate structure not recognised', (e: any) => delete e.singleTariff],
+    ['stepped rates', (e: any) => e.singleTariff.rates.push({ unitPrice: '0.03' })],
+    ['stepped rates', (e: any) => (e.singleTariff.rates[0].volume = 10)],
+    ['not priced per kWh', (e: any) => (e.singleTariff.rates[0].measureUnit = 'DAYS')],
+    ['the rate could not be read', (e: any) => (e.singleTariff.rates = [])],
+    ['the rate could not be read', (e: any) => (e.singleTariff.rates[0].unitPrice = 'abc')],
+  ])('flags a feed-in tariff it cannot represent (%s)', (reason, mutate) => {
+    const entry = fit('Standard', '0.0500');
+    mutate(entry);
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      `Solar feed-in tariff "Standard" (${reason})`,
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it.each([
+    ['not a list', { displayName: 'x' }],
+    ['a list of junk', ['junk']],
+  ])('flags feed-in data that is %s', (_name, value) => {
+    expect(mapOk(withFeedIn(value)).notImported).toEqual([
+      'Solar feed-in tariff "Feed-in 1" (could not be read)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it('does not treat an unrecognised payer as the retailer', () => {
+    const result = mapOk(withFeedIn([fit('Odd', '0.0500', 'NEIGHBOUR')]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      'Solar feed-in tariff "Odd" (payer not recognised)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  it('flags unknown fields inside a feed-in tariff it imports', () => {
+    const entry = fit('Standard', '0.0500');
+    entry.cap = '10';
+    entry.singleTariff.dailyCap = '10';
+    entry.singleTariff.rates[0].bonus = '0.01';
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(5);
+    expect(result.notImported).toEqual([
+      'Other solar feed-in detail: cap',
+      'Other solar feed-in single tariff detail: dailyCap',
+      'Other solar feed-in rate detail: bonus',
+    ]);
+  });
+
+  it('notes a stated end date on the feed-in rate', () => {
+    const entry = fit('Standard', '0.0500');
+    entry.endDate = '2027-06-30';
+    expect(mapOk(withFeedIn([entry])).notes).toEqual([
+      'The feed-in rate "Standard" is published as ending on 2027-06-30. Check that it is still current.',
+    ]);
+    entry.endDate = '9999-12-31';
+    expect(mapOk(withFeedIn([entry])).notes).toEqual([]);
   });
 });
