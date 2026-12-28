@@ -10,6 +10,8 @@
 import { isInclusiveEnd, normalizeInclusiveEnd } from '../plan/coverage';
 import { TOU_DAYS, type FlatPlan, type Plan, type TouBand, type TouPlan } from '../plan/types';
 import {
+  FIELD_CL_DAILY_SUPPLY_CHARGE,
+  FIELD_CL_UNIT_PRICE,
   FIELD_DAILY_SUPPLY_CHARGE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
   FIELD_TOU_UNIT_PRICE,
@@ -25,6 +27,8 @@ export type MapResult =
       notImported: string[];
       /** Changes the mapper made to what the CDR said, such as inclusive ends normalised. */
       adjustments: string[];
+      /** Choices the mapper made that the user should check before saving. */
+      notes: string[];
     }
   | { ok: false; kind: MapFailureKind; message: string };
 
@@ -54,9 +58,8 @@ function isPresent(value: unknown): boolean {
 }
 
 // Parts of the electricity contract that carry money or conditions Quokka cannot represent yet.
-// Listed to the user when present. Later tickets (#76-#78) move some of these into the mapper.
+// Listed to the user when present. Controlled load has its own mapper below.
 const NOT_IMPORTED_CONTRACT_PARTS: ReadonlyArray<readonly [string, string]> = [
-  ['controlledLoad', 'Controlled load rates and supply charges (CL1/CL2 left at 0)'],
   ['solarFeedInTariff', 'Solar feed-in tariff (feed-in rate left at 0)'],
   ['discounts', 'Discounts (none added)'],
   ['incentives', 'Incentives such as sign-up credits'],
@@ -84,6 +87,7 @@ const MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS = new Set([
   'coolingOffDays',
   'termType',
   'benefitPeriod',
+  'controlledLoad', // mapControlledLoad
   ...NOT_IMPORTED_CONTRACT_PARTS.map(([key]) => key),
 ]);
 
@@ -141,7 +145,23 @@ const KNOWN_TOU_RATE_KEYS = new Set([
   'timeOfUse',
 ]);
 const KNOWN_TIME_WINDOW_KEYS = new Set(['days', 'startTime', 'endTime']);
+const KNOWN_CONTROLLED_LOAD_KEYS = new Set([
+  'displayName',
+  'rateBlockUType',
+  'startDate',
+  'endDate',
+  'singleRate',
+]);
+const KNOWN_CONTROLLED_LOAD_SINGLE_RATE_KEYS = new Set([
+  'displayName',
+  'description',
+  'period',
+  'dailySupplyCharge',
+  'rates',
+]);
 const COVERAGE_INTERVAL_MINUTES = 30;
+/** The end date the CDR uses for "no end". */
+const OPEN_END_DATE = '9999-12-31';
 
 function otherDetails(record: unknown, known: ReadonlySet<string>, level: string): string[] {
   if (!isRecord(record)) return [];
@@ -320,6 +340,136 @@ function mapTouBands(period: Rec): TouMapResult {
   return { ok: true, bands, adjustments: [...adjustments], notImported: [...notImported] };
 }
 
+/** The one price per kWh in a list of rates, or why Quokka cannot use it. */
+function parseSinglePrice(
+  rates: unknown,
+): { ok: true; unitPrice: number; rate: Rec } | { ok: false; reason: string } {
+  if (!Array.isArray(rates) || rates.length === 0 || !rates.every(isRecord)) {
+    return { ok: false, reason: 'the rate could not be read' };
+  }
+  const rate = rates[0] as Rec;
+  if (rates.length > 1 || isPresent(rate.volume)) return { ok: false, reason: 'stepped rates' };
+  if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {
+    return { ok: false, reason: 'not priced per kWh' };
+  }
+  const unitPrice = parseAmount(rate.unitPrice);
+  if (unitPrice === null) return { ok: false, reason: 'the rate could not be read' };
+  return { ok: true, unitPrice, rate };
+}
+
+function entryName(entry: unknown, fallback: string): string {
+  const name = isRecord(entry) ? entry.displayName : undefined;
+  return (typeof name === 'string' && name.trim()) || fallback;
+}
+
+/** A CDR list that is present but not a list becomes one unreadable entry, so it is flagged. */
+function entryList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  return isPresent(value) ? [null] : [];
+}
+
+/** These dates say how long a price is valid; they are not seasons, so nothing is refused. */
+function endDateNotes(entry: Rec, what: string): string[] {
+  const { endDate } = entry;
+  if (!isPresent(endDate) || endDate === OPEN_END_DATE) return [];
+  return [`${what} is published as ending on ${String(endDate)}. Check that it is still current.`];
+}
+
+interface ControlledLoadMapResult {
+  rateCentsPerKwh: number;
+  supplyCentsPerDay: number;
+  notes: string[];
+  notImported: string[];
+}
+
+/**
+ * One rate and one supply charge for both CL1 and CL2 (#77): retailers' CL1 and CL2 prices
+ * barely differ, and one value is right whichever circuit the household has mapped. If they do
+ * differ the higher is used, so the plan never looks cheaper than it is.
+ */
+function mapControlledLoad(value: unknown): ControlledLoadMapResult {
+  const entries = entryList(value);
+  const used: { name: string; rate: number; supply: number }[] = [];
+  const notes = new Set<string>();
+  const notImported = new Set<string>();
+
+  for (const [index, entry] of entries.entries()) {
+    const name = entryName(entry, `Controlled load ${index + 1}`);
+    const refuse = (reason: string) => notImported.add(`Controlled load "${name}" (${reason})`);
+
+    if (!isRecord(entry)) {
+      refuse('could not be read');
+      continue;
+    }
+    if (entry.rateBlockUType === 'timeOfUseRates') {
+      refuse('time-of-use rates');
+      continue;
+    }
+    const singleRate = entry.singleRate;
+    if (entry.rateBlockUType !== 'singleRate' || !isRecord(singleRate)) {
+      refuse('rate structure not recognised');
+      continue;
+    }
+    const price = parseSinglePrice(singleRate.rates);
+    if (!price.ok) {
+      refuse(price.reason);
+      continue;
+    }
+    // The supply charge is optional in the CDS, so an absent one is 0.
+    const charge = singleRate.dailySupplyCharge;
+    const supply = isPresent(charge) ? parseAmount(charge) : 0;
+    if (supply === null) {
+      refuse('the daily supply charge could not be read');
+      continue;
+    }
+
+    used.push({
+      name,
+      rate: dollarsToInclusiveCents(FIELD_CL_UNIT_PRICE, price.unitPrice),
+      supply: dollarsToInclusiveCents(FIELD_CL_DAILY_SUPPLY_CHARGE, supply),
+    });
+    for (const note of endDateNotes(entry, `The controlled load price "${name}"`)) notes.add(note);
+    for (const detail of [
+      ...otherDetails(entry, KNOWN_CONTROLLED_LOAD_KEYS, 'controlled load'),
+      ...otherDetails(
+        singleRate,
+        KNOWN_CONTROLLED_LOAD_SINGLE_RATE_KEYS,
+        'controlled load single rate',
+      ),
+      ...otherDetails(price.rate, KNOWN_RATE_KEYS, 'controlled load rate'),
+    ]) {
+      notImported.add(detail);
+    }
+  }
+
+  if (used.length === 0) {
+    if (entries.length > 0) {
+      notImported.add('Controlled load rates and supply charges (CL1 and CL2 left at 0)');
+    }
+    return { rateCentsPerKwh: 0, supplyCentsPerDay: 0, notes: [], notImported: [...notImported] };
+  }
+
+  const rate = Math.max(...used.map((u) => u.rate));
+  const supply = Math.max(...used.map((u) => u.supply));
+  const chosen = [
+    `One controlled load rate (${rate} c/kWh) and supply charge (${supply} c/day) were used for both CL1 and CL2. If your current bill shows two different controlled load tariffs, check these values and edit them.`,
+  ];
+  if (used.some((u) => u.rate !== rate || u.supply !== supply)) {
+    const published = used
+      .map((u) => `"${u.name}" ${u.rate} c/kWh and ${u.supply} c/day`)
+      .join('; ');
+    chosen.push(
+      `The plan publishes different controlled load prices, so the higher was used. Published, including GST: ${published}.`,
+    );
+  }
+  return {
+    rateCentsPerKwh: rate,
+    supplyCentsPerDay: supply,
+    notes: [...chosen, ...notes],
+    notImported: [...notImported],
+  };
+}
+
 export function mapPlanDetail(body: unknown): MapResult {
   const data = isRecord(body) ? body.data : undefined;
   if (!isRecord(data)) {
@@ -416,7 +566,9 @@ export function mapPlanDetail(body: unknown): MapResult {
     return fail('unexpected', 'The daily supply charge was missing or not a number.');
   }
 
-  const notImported: string[] = [];
+  const controlledLoad = mapControlledLoad(contract.controlledLoad);
+  const notes = [...controlledLoad.notes];
+  const notImported: string[] = [...controlledLoad.notImported];
   for (const [key, label] of NOT_IMPORTED_CONTRACT_PARTS) {
     if (isPresent(contract[key])) notImported.push(label);
   }
@@ -439,10 +591,13 @@ export function mapPlanDetail(body: unknown): MapResult {
     retailer: typeof data.brandName === 'string' ? data.brandName : '',
     supply: {
       generalCentsPerDay: dollarsToInclusiveCents(FIELD_DAILY_SUPPLY_CHARGE, supplyCharge),
-      cl1CentsPerDay: 0,
-      cl2CentsPerDay: 0,
+      cl1CentsPerDay: controlledLoad.supplyCentsPerDay,
+      cl2CentsPerDay: controlledLoad.supplyCentsPerDay,
     },
-    controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
+    controlledLoad: {
+      cl1RateCentsPerKwh: controlledLoad.rateCentsPerKwh,
+      cl2RateCentsPerKwh: controlledLoad.rateCentsPerKwh,
+    },
     feedInRateCentsPerKwh: 0,
     discounts: [],
   };
@@ -450,7 +605,7 @@ export function mapPlanDetail(body: unknown): MapResult {
   if (tou) {
     notImported.push(...tou.notImported);
     const plan: TouPlan = { ...base, type: 'time_of_use', touBands: tou.bands };
-    return { ok: true, plan, notImported, adjustments: tou.adjustments };
+    return { ok: true, plan, notImported, adjustments: tou.adjustments, notes };
   }
 
   notImported.push(...otherDetails(singleRate, KNOWN_SINGLE_RATE_KEYS, 'single rate'));
@@ -468,5 +623,5 @@ export function mapPlanDetail(body: unknown): MapResult {
       generalRateCentsPerKwh: dollarsToInclusiveCents(FIELD_SINGLE_RATE_UNIT_PRICE, flatUnitPrice),
     },
   };
-  return { ok: true, plan, notImported, adjustments: [] };
+  return { ok: true, plan, notImported, adjustments: [], notes };
 }
