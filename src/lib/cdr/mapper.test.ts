@@ -759,12 +759,15 @@ describe('mapPlanDetail: controlled load', () => {
     ]);
   });
 
-  it('still imports a usable controlled load beside an unusable one', () => {
+  it('still imports a usable controlled load beside an unusable one, and says one was left out', () => {
     const stepped = cl('Stepped', '0.9000');
     stepped.singleRate.rates[0].volume = 10;
     const result = mapOk(withControlledLoad([stepped, cl('Plain', '0.2000', '0.0500')]));
     expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
-    expect(result.notes).toEqual([BOTH_CL_NOTE(22, 5.5)]);
+    expect(result.notes).toEqual([
+      BOTH_CL_NOTE(22, 5.5),
+      'Another controlled load on this plan could not be used (see "Not imported"). If that one is yours, enter its rate and supply charge.',
+    ]);
     expect(result.notImported).toEqual(['Controlled load "Stepped" (stepped rates)']);
   });
 
