@@ -1133,6 +1133,118 @@ describe('mapPlanDetail: solar feed-in', () => {
     ]);
   });
 
+  describe('which time-varying rates are steps of each other', () => {
+    const at = (startTime?: string, endTime?: string, days: unknown = ALL_DAYS) => ({
+      days,
+      startTime,
+      endTime,
+    });
+    const HOLIDAYS = ['PUBLIC_HOLIDAYS'];
+
+    /** A 10 c step capped at 30 kWh and a 6 c uncapped step, each at its own times. */
+    function steps(cappedAt: unknown[], uncappedAt: unknown[]) {
+      const capped = timeVarying('Solar', '0.1000');
+      capped.timeVaryingTariffs[0].rates[0].volume = 30;
+      capped.timeVaryingTariffs[0].timeVariations = cappedAt;
+      const uncapped = timeVarying('Solar', '0.0600');
+      uncapped.timeVaryingTariffs[0].timeVariations = uncappedAt;
+      return mapOk(withFeedIn([capped, uncapped]));
+    }
+    const ONLY_CAPPED = [
+      expect.stringContaining('only capped rates, so the price above the cap is unknown'),
+      FEED_IN_LEFT,
+    ];
+
+    it('gathers an all-day step with no times and one written 00:00 to 23:59', () => {
+      const result = steps([at()], [at('00:00', '23:59')]);
+
+      expect(result.plan.feedInRateCentsPerKwh).toBe(6);
+      expect(result.notImported).toEqual([]);
+      expect(result.notes).toEqual([
+        NO_CL_NOTE,
+        LOWEST(6, '"Solar (Window 1)" 10 c/kWh up to 30 kWh; "Solar (Window 1)" 6 c/kWh'),
+      ]);
+    });
+
+    it.each([
+      ['an inclusive or exclusive end', [at('16:00', '20:59')], [at('16:00', '21:00')]],
+      ['the time format', [at('0900', '1700')], [at('09:00', '17:00:00')]],
+      ['equal start and end times', [at('09:00', '09:00')], [at()]],
+      [
+        'the order of days, or repeated days',
+        [at('16:00', '21:00', ['SUN', 'MON', 'SUN'])],
+        [at('16:00', '21:00', ['MON', 'SUN'])],
+      ],
+      [
+        'the order of windows',
+        [at('06:00', '09:00'), at('16:00', '21:00')],
+        [at('16:00', '21:00'), at('06:00', '09:00')],
+      ],
+      ['a split in the day', [at('00:00', '11:59'), at('12:00', '23:59')], [at()]],
+      [
+        'a split in the week',
+        [at(undefined, undefined, WEEKDAYS), at(undefined, undefined, WEEKEND)],
+        [at()],
+      ],
+      ['overlapping windows', [at('09:00', '15:00'), at('12:00', '17:00')], [at('09:00', '17:00')]],
+      [
+        'how a window over midnight is written',
+        [at('22:00', '06:00')],
+        [at('00:00', '06:00'), at('22:00', '24:00')],
+      ],
+      [
+        'public holidays',
+        [at('16:00', '21:00', [...ALL_DAYS, ...HOLIDAYS])],
+        [at('16:00', '21:00')],
+      ],
+      [
+        'nothing, for public holidays only',
+        [at('16:00', '20:59', HOLIDAYS)],
+        [at('16:00', '21:00', HOLIDAYS)],
+      ],
+    ])('gathers steps that differ only in %s', (_name, cappedAt, uncappedAt) => {
+      // Some of these times leave hours with no rate, so the rate filled in is not the test.
+      expect(steps(cappedAt, uncappedAt).notImported).toEqual([]);
+    });
+
+    it.each([
+      ['one minute', [at('16:00', '21:00')], [at('16:01', '21:00')]],
+      ['one day', [at()], [at(undefined, undefined, ALL_DAYS.slice(0, 6))]],
+      ['one window being wider', [at('16:00', '21:00')], [at()]],
+      [
+        'their times on public holidays only',
+        [at('16:00', '21:00', HOLIDAYS)],
+        [at('00:00', '02:00', HOLIDAYS)],
+      ],
+      ['being for public holidays only', [at(undefined, undefined, HOLIDAYS)], [at()]],
+    ])('does not gather steps whose hours differ by %s', (_name, cappedAt, uncappedAt) => {
+      const result = steps(cappedAt, uncappedAt);
+
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notImported).toEqual(ONLY_CAPPED);
+    });
+
+    it.each([
+      ['a time', [at('4pm', '9pm')]],
+      ['a day', [at('16:00', '21:00', ['FUNDAY'])]],
+    ])('does not gather steps with %s it cannot read, even when both write it', (_name, both) => {
+      const result = steps(both, both);
+
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notImported).toEqual(ONLY_CAPPED);
+    });
+
+    it('does not gather a single tariff and an all-week time-varying one', () => {
+      const capped = fit('Capped', '0.1000');
+      capped.singleTariff.rates[0].volume = 30;
+
+      const result = mapOk(withFeedIn([capped, timeVarying('Solar', '0.0600')]));
+
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notImported).toEqual(ONLY_CAPPED);
+    });
+  });
+
   it('does not let an uncapped rate at other hours stand in for a capped one', () => {
     const capped = timeVarying('Solar', '0.1000');
     capped.timeVaryingTariffs[0].rates[0].volume = 30;
