@@ -632,6 +632,44 @@ describe('mapPlanDetail: time of use', () => {
     expect(new Set(adjustments).size).toBe(adjustments.length);
   });
 
+  /** The clean fixture with one window, on the Peak rate, as the whole tariff. */
+  function singleWindow(startTime: string, endTime: string, days = ALL_DAYS) {
+    const body = readFixture('tou-plan.json');
+    const [peak] = body.data.electricityContract.tariffPeriod[0].timeOfUseRates;
+    peak.timeOfUse = [{ days, startTime, endTime }];
+    body.data.electricityContract.tariffPeriod[0].timeOfUseRates = [peak];
+    return body;
+  }
+
+  it.each([
+    ['21:00', '20:59'],
+    ['00:00', '00:00'],
+    ['21:00', '21:00'],
+  ])('maps a %s-%s window to one all-day band and says so', (start, end) => {
+    const { plan, adjustments } = mapTou(singleWindow(start, end));
+    expect(plan.touBands).toEqual([
+      {
+        label: 'Peak',
+        startTime: '00:00',
+        endTime: '24:00',
+        rateCentsPerKwh: 44,
+        days: ALL_DAYS,
+      },
+    ]);
+    expect(adjustments).toEqual([
+      `Peak ${start} to ${end}: this means all day, so it was imported as 00:00 to 24:00.`,
+    ]);
+    expect(analyzeCoverage(plan.touBands, 30).ok).toBe(true);
+  });
+
+  it('keeps an all-day window to the days it lists', () => {
+    const { plan } = mapTou(singleWindow('21:00', '20:59', WEEKEND));
+    expect(plan.touBands).toMatchObject([{ startTime: '00:00', endTime: '24:00', days: WEEKEND }]);
+    expect(analyzeCoverage(plan.touBands, 30).gaps).toEqual(
+      WEEKDAYS.map((day) => ({ day, range: '00:00-24:00' })),
+    );
+  });
+
   it('leaves a misaligned end for Band Coverage to flag instead of rounding it', () => {
     const body = readFixture('tou-plan.json');
     body.data.electricityContract.tariffPeriod[0].timeOfUseRates[0].timeOfUse[0].endTime = '20:45';
