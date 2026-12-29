@@ -10,12 +10,15 @@ The CDR import now checks that a time-varying feed-in covers every hour of the w
 no published rate counts as 0 c.** The lowest rate is then 0, so the import fills in 0 and says which
 days and times have no rate.
 
-- **Unreadable hours also give 0.** Missing or unknown days, or a time Quokka cannot read, leave
-  coverage unknown, so a gap cannot be ruled out. The note says so.
+- **Unreadable hours also give 0.** Missing or unknown days, or a time Quokka cannot read, give 0,
+  and the note says so. This applies even when the windows Quokka can read cover the whole week. A
+  gap could then be ruled out, but the rule stays simple: Quokka does not fill in a rate from times
+  it has only partly read.
 - **A missing time is not unreadable.** The Consumer Data Standards make both feed-in times optional:
   an absent start means the start of the day, and an absent end means the end of it. Usage rates
   require both.
-- **A single tariff covers every hour.** A time-varying tariff beside one needs no check.
+- **A single tariff covers every hour.** A time-varying tariff beside one needs no check, even if
+  its times cannot be read.
 - **Overlapping windows are normal.** Capped and uncapped steps share hours.
 - **The check uses a one-minute grid.** A feed-in time need not fall on the half hour. Inclusive ends
   are still recognised as for usage rates, on the 30-minute grid.

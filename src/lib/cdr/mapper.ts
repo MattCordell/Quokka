@@ -676,9 +676,10 @@ function describeGaps(gaps: CoverageIssue[]): string {
 }
 
 /**
- * Why some hour of the week may have no retailer feed-in rate, or null if every hour has one.
- * Overlaps are normal here: stepped and time-varying rates share hours. The grid is one minute,
- * because a feed-in time need not fall on the half hour and nothing is priced from these hours.
+ * Why Quokka cannot rely on there being a retailer feed-in rate at every hour, or null if it can.
+ * One unreadable time is enough, even if the readable ones cover the week (ADR-0019). Overlaps are
+ * normal here: stepped and time-varying rates share hours. The grid is one minute, because a
+ * feed-in time need not fall on the half hour and nothing is priced from these hours.
  */
 function feedInGap(lists: FeedInPriceList[]): string | null {
   // A single tariff applies at every hour.
