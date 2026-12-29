@@ -358,7 +358,7 @@ function buildCandidate(
         band.endTime,
         intervalMinutes,
       );
-      if (endTime === band.endTime) return band;
+      if (!fullDay && endTime === band.endTime) return band;
       const name = band.label || `Band ${i + 1}`;
       issues.push({
         type: 'inclusive-end-normalised',

@@ -23,8 +23,8 @@ export function formatTime(minutes: number): string {
 
 /**
  * True when `hhmm` is an inclusive end, one minute short of a grid mark ("20:59" on a 30-minute
- * grid). An end already on a mark ("21:00") is exclusive and is not inclusive. Shared by the JSON
- * plan import and the CDR import so both decide the same way (ADR-0001).
+ * grid). An end already on a mark ("21:00") is exclusive and is not inclusive. Both imports use it
+ * through `normalizeInclusiveWindow`, so they decide the same way (ADR-0001).
  */
 export function isInclusiveEnd(hhmm: string, intervalMinutes = 30): boolean {
   const minute = parseTime(hhmm);
