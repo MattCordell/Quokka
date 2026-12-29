@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CDR_HOST,
-  MAX_LIST_PAGES,
+  MAX_LIST_PLANS,
   fetchPlanDetail,
   fetchPlanList,
   planDetailUrl,
@@ -200,9 +200,16 @@ describe('fetchPlanList', () => {
   });
 
   it('refuses a page count far beyond any real list', async () => {
-    const fn = pagedStub(() => listPage(['A'], 99_999, MAX_LIST_PAGES + 1));
+    const fn = pagedStub(() => listPage(['A'], 99_999, MAX_LIST_PLANS / 1000 + 1));
     expect(await fetchPlanList('origin', fn)).toEqual({ ok: false, kind: 'too-many-pages' });
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows the second reading as many plans as the first', async () => {
+    // 19 pages of 1000, then 22 pages of 900: the same list, so neither is too long.
+    const fn = pagedStub((_page, size) => listPage(['A'], 19_000, Math.ceil(19_000 / size)));
+    expect(await fetchPlanList('origin', fn)).toMatchObject({ ok: true });
+    expect(fn).toHaveBeenCalledTimes(19 + 22);
   });
 
   it('reads again with another page size when a plan is repeated across pages', async () => {
