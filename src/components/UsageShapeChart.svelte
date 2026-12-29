@@ -32,46 +32,38 @@
       x="label"
       y="value"
       {height}
+      padding="auto"
       props={{
         xAxis: { ticks: xTicks },
         yAxis: { format },
       }}
     />
   </div>
-  <table class="sr-only">
-    <caption>{summary}</caption>
-    <thead>
-      <tr>
-        <th>{categoryLabel}</th>
-        <th>{valueLabel}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each data as d, i (i)}
+  <!-- A table ignores a height of 1px, so its wrapper is what gets hidden. -->
+  <div class="sr-only">
+    <table>
+      <caption>{summary}</caption>
+      <thead>
         <tr>
-          <td>{d.label}</td>
-          <td>{format(d.value)}</td>
+          <th>{categoryLabel}</th>
+          <th>{valueLabel}</th>
         </tr>
-      {/each}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {#each data as d, i (i)}
+          <tr>
+            <td>{d.label}</td>
+            <td>{format(d.value)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
 </figure>
 
 <style>
   .chart {
+    position: relative;
     margin: 0;
-    color: currentColor;
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 </style>

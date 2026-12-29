@@ -32,8 +32,8 @@
   }
 </script>
 
-<form onsubmit={submit}>
-  <label>
+<form class="stack" onsubmit={submit}>
+  <label class="field">
     {label}
     <select bind:value={brandPath} onchange={() => onselect?.()} required>
       <option value="" disabled>Choose a retailer</option>
@@ -42,25 +42,17 @@
       {/each}
     </select>
   </label>
-  <button type="submit" disabled={busy}>
-    {busy ? busyText : buttonText}
-  </button>
+  <div class="actions">
+    <button type="submit" disabled={busy}>
+      {busy ? busyText : buttonText}
+    </button>
+  </div>
   <p class="note">{note}</p>
 </form>
 
 <style>
   form {
-    margin-top: 0.75rem;
-    max-width: 32rem;
-  }
-
-  label {
-    display: block;
-    margin-bottom: 0.5rem;
-  }
-
-  .note {
-    color: #666;
-    font-size: 0.875rem;
+    gap: var(--space-3);
+    max-width: var(--width-form);
   }
 </style>
