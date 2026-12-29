@@ -249,13 +249,49 @@ describe('fetchPlanList', () => {
     expect(fn.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 
-  it('passes a cancellation on to the request', async () => {
+  it('passes a cancellation on to a request in flight', async () => {
     const controller = new AbortController();
-    const fn = pagedStub((page) => jsonResponse(pageFixture(page)));
-    await fetchPlanList('origin', fn, controller.signal);
-    const signal = fn.mock.calls[0][1]?.signal;
-    expect(signal?.aborted).toBe(false);
+    const fn = vi.fn<FetchFn>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const pending = fetchPlanList('origin', fn, controller.signal);
     controller.abort();
-    expect(signal?.aborted).toBe(true);
+    expect(await pending).toEqual({ ok: false, kind: 'network' });
+    expect(fn.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+});
+
+describe('a request with a cancel signal', () => {
+  it('stays cancellable while the reply body is being read', async () => {
+    const controller = new AbortController();
+    let abortedDuringRead: boolean | undefined;
+    const fn: FetchFn = async (_url, init) => {
+      const response = jsonResponse({});
+      response.json = async () => {
+        controller.abort();
+        abortedDuringRead = init?.signal?.aborted;
+        return {};
+      };
+      return response;
+    };
+    await fetchPlanDetail('origin', 'ORI1@EME', fn, controller.signal);
+    expect(abortedDuringRead).toBe(true);
+  });
+
+  it.each([
+    ['a good reply', () => jsonResponse({})],
+    ['a 404', () => jsonResponse({}, 404)],
+    ['an unreadable body', () => new Response('<html>')],
+    ['a network failure', () => new TypeError('Failed to fetch')],
+  ])('leaves no listener on the cancel signal after %s', async (_label, reply) => {
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    await fetchPlanDetail('origin', 'ORI1@EME', stub(reply()), signal);
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed.mock.calls.map(([, l]) => l)).toEqual(added.mock.calls.map(([, l]) => l));
   });
 });

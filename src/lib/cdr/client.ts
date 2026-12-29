@@ -74,17 +74,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * A signal that aborts on the request timeout or when the caller cancels. Not `AbortSignal.any`:
- * browsers the build still targets, such as Safari before 17.4, do not have it.
+ * browsers the build still targets, such as Safari before 17.4, do not have it. Call `release`
+ * once the reply has been read: one cancel signal serves many requests, so listeners would pile up.
  */
-function requestSignal(cancel?: AbortSignal): AbortSignal {
+function requestSignal(cancel?: AbortSignal): { signal: AbortSignal; release: () => void } {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  if (!cancel) return timeout;
+  if (!cancel) return { signal: timeout, release: () => {} };
   const controller = new AbortController();
-  for (const source of [cancel, timeout]) {
-    if (source.aborted) controller.abort(source.reason);
-    else source.addEventListener('abort', () => controller.abort(source.reason), { once: true });
-  }
-  return controller.signal;
+  const listeners = [cancel, timeout].map((source) => {
+    const abort = () => controller.abort(source.reason);
+    if (source.aborted) abort();
+    else source.addEventListener('abort', abort, { once: true });
+    return () => source.removeEventListener('abort', abort);
+  });
+  return { signal: controller.signal, release: () => listeners.forEach((remove) => remove()) };
 }
 
 /** One GET that returns a JSON object. `x-v` is the only header this client may send. */
@@ -92,15 +95,25 @@ async function getJson(
   url: string,
   version: string,
   fetchFn: FetchFn,
-  signal?: AbortSignal,
+  cancel?: AbortSignal,
+): Promise<PlanDetailResult> {
+  const { signal, release } = requestSignal(cancel);
+  try {
+    return await readJson(url, version, fetchFn, signal);
+  } finally {
+    release();
+  }
+}
+
+async function readJson(
+  url: string,
+  version: string,
+  fetchFn: FetchFn,
+  signal: AbortSignal,
 ): Promise<PlanDetailResult> {
   let response: Response;
   try {
-    response = await fetchFn(url, {
-      method: 'GET',
-      headers: { 'x-v': version },
-      signal: requestSignal(signal),
-    });
+    response = await fetchFn(url, { method: 'GET', headers: { 'x-v': version }, signal });
   } catch {
     return { ok: false, kind: 'network' };
   }
