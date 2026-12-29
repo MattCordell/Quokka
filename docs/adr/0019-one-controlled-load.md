@@ -1,8 +1,27 @@
 # ADR 0019: One controlled load, priced on the regular tariff when a plan does not offer it
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-29)
 - **Date:** 2026-12-29
 - **Deciders:** Matt Cordell
+
+## Amendment (2026-12-29): feed-in hours with no published rate (#95)
+
+The CDR import now checks that a time-varying feed-in covers every hour of the week. **An hour with
+no published rate counts as 0 c.** The lowest rate is then 0, so the import fills in 0 and says which
+days and times have no rate.
+
+- **Unreadable hours also give 0.** Missing or unknown days, or a time Quokka cannot read, leave
+  coverage unknown, so a gap cannot be ruled out. The note says so.
+- **A missing time is not unreadable.** The Consumer Data Standards make both feed-in times optional:
+  an absent start means the start of the day, and an absent end means the end of it. Usage rates
+  require both.
+- **A single tariff covers every hour.** A time-varying tariff beside one needs no check.
+- **Overlapping windows are normal.** Capped and uncapped steps share hours.
+- **The check uses a one-minute grid.** A feed-in time need not fall on the half hour. Inclusive ends
+  are still recognised as for usage rates, on the 30-minute grid.
+
+In a sample of 21 Energex plans with time-varying retailer feed-in, the 4 with uncovered hours also
+listed a 0 c rate, so no imported rate changes for them.
 
 ## Context
 
@@ -76,10 +95,9 @@ single tariffs, or the time-varying ones that cover the same hours. Government t
   keeps its key, so an old tab can overwrite one; the user maps the registers again.
 - **A saved plan is not told apart.** Quokka does not say on screen that a saved plan's two values
   were reduced to one. A plan-file import does say so.
-- **Time windows are not checked for gaps.** A time-varying feed-in that lists only some hours
-  imports as its lowest listed rate, which would overstate the credit for export at other hours. In
-  a sample of 18 Energex plans with time-varying feed-in, every plan with a gap also listed a 0 c
-  rate, so none was overstated.
+- **A publishing slip can zero the rate.** A feed-in whose times leave even one minute uncovered
+  imports as 0, although the retailer probably pays for it. The note names the minute and lists every
+  published rate, so the user can enter the right one.
 - **The feed-in credit can be understated** for a household whose export mostly earns a higher step or
   time window.
 - This ADR replaces the CL1 and CL2 wording in ADR-0002, 0006, 0007, 0011, 0017 and 0018.
