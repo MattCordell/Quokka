@@ -216,6 +216,19 @@ describe('describeVersion', () => {
     expect(labelOf(body)).toContain('incentives: Account Credit and unnamed, ');
   });
 
+  it('calls an incentive unnamed when its name is not readable text', () => {
+    const body = detailBody('single-rate-plan', (contract) => {
+      contract.incentives = [
+        { displayName: 'Account Credit' },
+        { displayName: { en: 'Sign-up bonus' } },
+        { displayName: ['Sign-up', 'bonus'] },
+        { displayName: 50 },
+      ];
+    });
+    expect(labelOf(body)).toContain('incentives: Account Credit and unnamed and unnamed and 50, ');
+    expect(labelOf(body)).not.toContain('[object Object]');
+  });
+
   it('gives each discount', () => {
     expect(labelOf(detailBody('discounts-percentage'))).toContain(
       '10% guaranteed discount, 5% conditional discount, ',
