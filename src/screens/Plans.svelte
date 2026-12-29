@@ -531,10 +531,7 @@
             </ul>
           {/if}
           {#if emeReview.adjustments.length > 0}
-            <p>
-              Changed while importing. Retailers list the last minute a rate applies, and Quokka
-              uses the time it stops:
-            </p>
+            <p>Changed while importing, to match how Quokka stores start and end times:</p>
             <ul>
               {#each emeReview.adjustments as item, i (i)}
                 <li>{item}</li>

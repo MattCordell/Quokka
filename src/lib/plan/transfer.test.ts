@@ -233,6 +233,47 @@ describe('parsePlanImport: inclusive-end normalisation (ADR-0001)', () => {
   });
 });
 
+describe('parsePlanImport: all-day windows (#85)', () => {
+  function importBands(touBands: TouBand[]) {
+    const plan: TouPlan = { ...validTouPlan(), touBands };
+    const candidate = parsePlanImport(JSON.stringify([plan]), []).candidates[0];
+    return {
+      candidate,
+      bands: (candidate.plan as TouPlan).touBands,
+      normalised: candidate.issues.filter((i) => i.type === 'inclusive-end-normalised'),
+    };
+  }
+
+  it('imports a 21:00-20:59 band as 00:00-24:00, and says so once', () => {
+    const { candidate, bands, normalised } = importBands([
+      band({ startTime: '21:00', endTime: '20:59' }),
+    ]);
+    expect(bands).toEqual([band()]);
+    expect(normalised.map((i) => i.message)).toEqual([
+      'All week: "21:00" to "20:59" means all day, so it was imported as "00:00" to "24:00".',
+    ]);
+    expect(candidate.importable).toBe(true);
+  });
+
+  it('keeps an all-day band to the days it lists', () => {
+    const { candidate, bands } = importBands([
+      band({ label: 'Weekdays', days: ['MON', 'TUE', 'WED', 'THU', 'FRI'] }),
+      band({ label: 'Weekend', startTime: '21:00', endTime: '20:59', days: ['SAT', 'SUN'] }),
+    ]);
+    expect(bands[1]).toMatchObject({ startTime: '00:00', endTime: '24:00', days: ['SAT', 'SUN'] });
+    expect(candidate.importable).toBe(true);
+  });
+
+  // In Quokka's own format equal times cover nothing, so a saved backup must restore as it was.
+  it('leaves equal start and end times alone', () => {
+    const empty = band({ label: 'Unused', startTime: '21:00', endTime: '21:00' });
+    const { candidate, bands, normalised } = importBands([band(), empty]);
+    expect(bands).toEqual([band(), empty]);
+    expect(normalised).toEqual([]);
+    expect(candidate.importable).toBe(true);
+  });
+});
+
 describe('parsePlanImport: band coverage', () => {
   it('rejects a gap, naming the day and range', () => {
     const plan: TouPlan = {
