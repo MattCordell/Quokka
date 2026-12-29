@@ -160,3 +160,19 @@ describe('importPlanFromEme', () => {
     if (!result.ok) expect(result.message).toContain('enter the plan manually');
   });
 });
+
+describe('importPlanFromEme from a plan list', () => {
+  it('does not suggest a wrong retailer or link when the listed plan is gone', async () => {
+    const result = await importPlanFromEme(
+      'ORI0000001MRE1@EME',
+      async () => new Response('', { status: 404 }),
+      'origin',
+      'plan-list',
+    );
+    if (result.ok) throw new Error('expected a failure');
+    expect(result.message).toContain('lists plan ID ORI0000001MRE1 but has no details');
+    expect(result.message).not.toContain('different retailer');
+    expect(result.message).not.toContain('link');
+    expect(result.message).toContain('enter the plan manually');
+  });
+});
