@@ -507,7 +507,7 @@ interface FeedInPriceList {
   name: string;
   /**
    * Lists with the same key are steps of one price: all the single tariffs, or the time windows
-   * that cover the same hours. A window that does not say when it applies is its own key.
+   * that cover the same hours. A window whose hours Quokka cannot read is its own key.
    */
   stepsKey: string | Rec;
   timeVarying: boolean;
@@ -548,18 +548,6 @@ function readFeedInRates(
   return { ok: true, rates };
 }
 
-/** When a time-varying window applies, in an order-independent form, or null if it does not say. */
-function timeWindowsKey(window: Rec): string | null {
-  const { timeVariations } = window;
-  const saysWhen = (v: unknown) => isRecord(v) && Array.isArray(v.days) && v.days.length > 0;
-  if (!Array.isArray(timeVariations) || timeVariations.length === 0) return null;
-  if (!timeVariations.every(saysWhen)) return null;
-  return (timeVariations as (Rec & { days: unknown[] })[])
-    .map((v) => `${[...v.days].sort().join(',')}@${String(v.startTime)}-${String(v.endTime)}`)
-    .sort()
-    .join('|');
-}
-
 /**
  * The hours of one time-varying feed-in rate, or null if Quokka cannot tell. CDS 1.36.0 requires
  * `days` but, unlike for usage rates, makes both times optional: an absent one means the start or
@@ -580,6 +568,17 @@ function readFeedInHours(timeVariations: unknown): CoverageBand[] | null {
     hours.push({ label: '', startTime: stored.startTime, endTime: stored.endTime, days });
   }
   return hours;
+}
+
+/**
+ * The same key for any times that cover the same hours of the week, made from the hours they leave
+ * out. Times for public holidays only cover no weekday, so they are compared as if they applied
+ * every day, and are kept apart from weekday times.
+ */
+function hoursKey(hours: CoverageBand[]): string {
+  const holidaysOnly = hours.every((h) => h.days.length === 0);
+  const compared = holidaysOnly ? hours.map((h) => ({ ...h, days: [...TOU_DAYS] })) : hours;
+  return JSON.stringify({ holidaysOnly, gaps: analyzeCoverage(compared, 1).gaps });
 }
 
 function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
@@ -614,11 +613,12 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
       const read = readFeedInRates(window.rates, FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, other);
       if (!read.ok) return read;
       const windowName = entryName(window, readableText(window.type) || `window ${index + 1}`);
+      const hours = readFeedInHours(window.timeVariations);
       lists.push({
         name: `${name} (${windowName})`,
-        stepsKey: timeWindowsKey(window) ?? window,
+        stepsKey: hours ? hoursKey(hours) : window,
         timeVarying: true,
-        hours: readFeedInHours(window.timeVariations),
+        hours,
         rates: read.rates,
       });
     }
