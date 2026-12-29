@@ -1,0 +1,53 @@
+{
+  "data": {
+    "planId": "ORI0000009MRE1@EME",
+    "effectiveFrom": "2025-07-01T00:00:00Z",
+    "lastUpdated": "2025-07-01T00:00:00Z",
+    "displayName": "Example Credit Saver",
+    "type": "MARKET",
+    "fuelType": "ELECTRICITY",
+    "brand": "example-retailer",
+    "brandName": "Example Retailer",
+    "customerType": "RESIDENTIAL",
+    "electricityContract": {
+      "pricingModel": "SINGLE_RATE",
+      "isFixed": true,
+      "timeZone": "AEST",
+      "tariffPeriod": [
+        {
+          "displayName": "Usage",
+          "startDate": "07-01",
+          "endDate": "06-30",
+          "rateBlockUType": "singleRate",
+          "dailySupplyChargeType": "SINGLE",
+          "dailySupplyCharge": "1.0000",
+          "singleRate": {
+            "displayName": "Usage",
+            "period": "P1Y",
+            "rates": [
+              {
+                "unitPrice": "0.2500"
+              }
+            ]
+          }
+        }
+      ],
+      "discounts": [
+        {
+          "displayName": "Example annual credit",
+          "description": "A synthetic credit paid over the first year.",
+          "type": "CONDITIONAL",
+          "category": "OTHER",
+          "methodUType": "fixedAmount",
+          "fixedAmount": {
+            "amount": "100.00"
+          }
+        }
+      ]
+    }
+  },
+  "links": {
+    "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans/ORI0000009MRE1%40EME"
+  },
+  "meta": {}
+}

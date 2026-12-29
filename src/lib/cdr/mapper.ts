@@ -8,7 +8,16 @@
  * returned, so the editor can show the named errors and block saving (analyzeCoverage).
  */
 import { FULL_DAY, normalizeInclusiveWindow } from '../plan/coverage';
-import { TOU_DAYS, type FlatPlan, type Plan, type TouBand, type TouPlan } from '../plan/types';
+import {
+  TOU_DAYS,
+  type Discount,
+  type DiscountComponent,
+  type DiscountKind,
+  type FlatPlan,
+  type Plan,
+  type TouBand,
+  type TouPlan,
+} from '../plan/types';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
@@ -60,9 +69,8 @@ function isPresent(value: unknown): boolean {
 }
 
 // Parts of the electricity contract that carry money or conditions Quokka cannot represent yet.
-// Listed to the user when present. Controlled load and solar feed-in have mappers below.
+// Listed to the user when present. Controlled load, solar feed-in and discounts have mappers below.
 const NOT_IMPORTED_CONTRACT_PARTS: ReadonlyArray<readonly [string, string]> = [
-  ['discounts', 'Discounts (none added)'],
   ['incentives', 'Incentives such as sign-up credits'],
   ['fees', 'Fees such as payment processing or late payment'],
   ['greenPowerCharges', 'Green power charges'],
@@ -90,6 +98,7 @@ const MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS = new Set([
   'benefitPeriod',
   'controlledLoad', // mapControlledLoad
   'solarFeedInTariff', // mapFeedIn
+  'discounts', // mapDiscounts
   ...NOT_IMPORTED_CONTRACT_PARTS.map(([key]) => key),
 ]);
 
@@ -179,6 +188,16 @@ const KNOWN_TIME_VARYING_KEYS = new Set([
   'rates',
   'timeVariations',
 ]);
+// The block for the discount's own method is known; another method's block is not.
+const KNOWN_DISCOUNT_KEYS = [
+  'displayName',
+  'description',
+  'type',
+  'category',
+  'endDate',
+  'methodUType',
+];
+const KNOWN_PERCENT_DISCOUNT_KEYS = new Set(['rate']);
 const COVERAGE_INTERVAL_MINUTES = 30;
 /** The end date the CDR uses for "no end". */
 const OPEN_END_DATE = '9999-12-31';
@@ -710,6 +729,134 @@ function mapFeedIn(value: unknown): FeedInMapResult {
   return { rateCentsPerKwh: lowest, notes: [...notes], notImported: [...notImported] };
 }
 
+/** What each percentage method discounts. The Solar Credit is never included (ADR-0007). */
+const PERCENT_METHOD_COMPONENTS: ReadonlyMap<unknown, readonly DiscountComponent[]> = new Map<
+  string,
+  DiscountComponent[]
+>([
+  ['percentOfBill', ['usage', 'supply']],
+  ['percentOfUse', ['usage']],
+]);
+
+/**
+ * `type` alone decides the kind, not `category`: a retailer may publish direct debit as
+ * conditional, and following `type` never overstates the guaranteed total (ADR-0018).
+ */
+const DISCOUNT_KIND_BY_TYPE: ReadonlyMap<unknown, DiscountKind> = new Map<string, DiscountKind>([
+  ['GUARANTEED', 'guaranteed'],
+  ['CONDITIONAL', 'conditional'],
+]);
+
+const DISCOUNT_CONDITIONS: ReadonlyMap<unknown, string> = new Map([
+  ['PAY_ON_TIME', 'pay on time'],
+  ['DIRECT_DEBIT', 'pay by direct debit'],
+]);
+
+/** A RateString is a fraction ("0.10" is 10%). Null unless it is above 0 and at most 1. */
+function parsePercent(value: unknown): number | null {
+  const rate = parseAmount(value);
+  if (rate === null || rate === 0 || rate > 1) return null;
+  return Number((rate * 100).toPrecision(12)); // strips float noise: 0.07 * 100 is 7
+}
+
+/** Why Quokka cannot apply a discount that is not a percentage of the bill or of usage. */
+function unsupportedMethodReason(entry: Rec): string {
+  if (entry.methodUType === 'fixedAmount') {
+    const block = isRecord(entry.fixedAmount) ? entry.fixedAmount : {};
+    const amount = parseAmount(block.amount) === null ? '' : ` of $${String(block.amount)}`;
+    return `a fixed amount${amount}, which Quokka cannot apply`;
+  }
+  if (entry.methodUType === 'percentOverThreshold') {
+    const block = isRecord(entry.percentOverThreshold) ? entry.percentOverThreshold : {};
+    const percent = parsePercent(block.rate);
+    const rate = percent === null ? 'a percentage' : `${percent}%`;
+    const threshold = isPresent(block.usageAmount) ? ` of ${String(block.usageAmount)}` : '';
+    return `${rate} above a usage threshold${threshold}, which Quokka cannot apply`;
+  }
+  return 'calculation method not recognised';
+}
+
+function conditionalDiscountNote(entry: Rec, name: string, percent: number): string {
+  const condition = DISCOUNT_CONDITIONS.get(entry.category);
+  const description = typeof entry.description === 'string' ? entry.description.trim() : '';
+  const details = [
+    ...(condition ? [`The condition is: ${condition}.`] : []),
+    ...(description ? [`The plan says: "${description}"`] : []),
+  ];
+  if (details.length === 0) {
+    details.push(
+      "The plan does not say what the condition is. Check the retailer's plan documents.",
+    );
+  }
+  return [
+    `The discount "${name}" (${percent}%) is conditional, so it counts only in the best-case total.`,
+    ...details,
+    'If you will not qualify, remove it.',
+  ].join(' ');
+}
+
+interface DiscountMapResult {
+  discounts: Discount[];
+  notes: string[];
+  notImported: string[];
+}
+
+/**
+ * Percentage discounts become Discounts (#78). Each one Quokka cannot use is listed by name,
+ * including repeats of a name, so none disappears.
+ */
+function mapDiscounts(value: unknown): DiscountMapResult {
+  const discounts: Discount[] = [];
+  const notes = new Set<string>();
+  const refused: string[] = [];
+  const other = new Set<string>();
+
+  for (const [index, entry] of entryList(value).entries()) {
+    const name = entryName(entry, `Discount ${index + 1}`);
+    const refuse = (reason: string) => refused.push(`Discount "${name}" (${reason})`);
+
+    if (!isRecord(entry)) {
+      refuse('could not be read');
+      continue;
+    }
+    const components = PERCENT_METHOD_COMPONENTS.get(entry.methodUType);
+    if (!components) {
+      refuse(unsupportedMethodReason(entry));
+      continue;
+    }
+    const kind = DISCOUNT_KIND_BY_TYPE.get(entry.type);
+    if (!kind) {
+      refuse('Quokka cannot tell whether it always applies');
+      continue;
+    }
+    const method = String(entry.methodUType);
+    const block = entry[method];
+    const percent = isRecord(block) ? parsePercent(block.rate) : null;
+    if (percent === null) {
+      refuse('the rate could not be read');
+      continue;
+    }
+
+    discounts.push({
+      id: crypto.randomUUID(),
+      label: name,
+      kind,
+      percent,
+      components: [...components],
+    });
+    if (kind === 'conditional') notes.add(conditionalDiscountNote(entry, name, percent));
+    for (const note of endDateNotes(entry, `The discount "${name}"`)) notes.add(note);
+    for (const detail of [
+      ...otherDetails(entry, new Set([...KNOWN_DISCOUNT_KEYS, method]), 'discount'),
+      ...otherDetails(block, KNOWN_PERCENT_DISCOUNT_KEYS, 'discount rate'),
+    ]) {
+      other.add(detail);
+    }
+  }
+
+  return { discounts, notes: [...notes], notImported: [...refused, ...other] };
+}
+
 export function mapPlanDetail(body: unknown): MapResult {
   const data = isRecord(body) ? body.data : undefined;
   if (!isRecord(data)) {
@@ -808,8 +955,13 @@ export function mapPlanDetail(body: unknown): MapResult {
 
   const controlledLoad = mapControlledLoad(contract.controlledLoad);
   const feedIn = mapFeedIn(contract.solarFeedInTariff);
-  const notes = [...controlledLoad.notes, ...feedIn.notes];
-  const notImported: string[] = [...controlledLoad.notImported, ...feedIn.notImported];
+  const discounts = mapDiscounts(contract.discounts);
+  const notes = [...controlledLoad.notes, ...feedIn.notes, ...discounts.notes];
+  const notImported: string[] = [
+    ...controlledLoad.notImported,
+    ...feedIn.notImported,
+    ...discounts.notImported,
+  ];
   for (const [key, label] of NOT_IMPORTED_CONTRACT_PARTS) {
     if (isPresent(contract[key])) notImported.push(label);
   }
@@ -838,7 +990,7 @@ export function mapPlanDetail(body: unknown): MapResult {
       rateCentsPerKwh: controlledLoad.rateCentsPerKwh,
     },
     feedInRateCentsPerKwh: feedIn.rateCentsPerKwh,
-    discounts: [],
+    discounts: discounts.discounts,
   };
 
   if (tou) {

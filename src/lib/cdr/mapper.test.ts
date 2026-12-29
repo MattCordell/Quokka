@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { computeFlatBill } from '../calc';
+import { parseNem12 } from '../nem12';
 import { analyzeCoverage } from '../plan/coverage';
 import { validatePlanShape, type TouPlan } from '../plan/types';
 import {
@@ -7,6 +9,11 @@ import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
   FIELD_DAILY_SUPPLY_CHARGE,
+  FIELD_DISCOUNT_FIXED_AMOUNT,
+  FIELD_DISCOUNT_PERCENT_OF_BILL_RATE,
+  FIELD_DISCOUNT_PERCENT_OF_USE_RATE,
+  FIELD_DISCOUNT_THRESHOLD_RATE,
+  FIELD_DISCOUNT_THRESHOLD_USAGE_AMOUNT,
   FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE,
   FIELD_FEED_IN_UNIT_PRICE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
@@ -44,6 +51,11 @@ describe('GST mapping table', () => {
     expect(fields).toContain(FIELD_CL_DAILY_SUPPLY_CHARGE);
     expect(fields).toContain(FIELD_FEED_IN_UNIT_PRICE);
     expect(fields).toContain(FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE);
+    expect(fields).toContain(FIELD_DISCOUNT_PERCENT_OF_BILL_RATE);
+    expect(fields).toContain(FIELD_DISCOUNT_PERCENT_OF_USE_RATE);
+    expect(fields).toContain(FIELD_DISCOUNT_FIXED_AMOUNT);
+    expect(fields).toContain(FIELD_DISCOUNT_THRESHOLD_RATE);
+    expect(fields).toContain(FIELD_DISCOUNT_THRESHOLD_USAGE_AMOUNT);
     for (const row of GST_MAPPING) {
       expect(row.cdsVersion).toBe(CDS_VERSION);
       expect(row.source).not.toBe('');
@@ -62,6 +74,16 @@ describe('GST mapping table', () => {
   it('uses the feed-in price as published, with no GST added', () => {
     expect(dollarsToInclusiveCents(FIELD_FEED_IN_UNIT_PRICE, 0.03)).toBe(3);
     expect(dollarsToInclusiveCents(FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, 0.03)).toBe(3);
+  });
+
+  it('refuses to convert a percentage rate as if it were dollars', () => {
+    for (const field of [
+      FIELD_DISCOUNT_PERCENT_OF_BILL_RATE,
+      FIELD_DISCOUNT_PERCENT_OF_USE_RATE,
+      FIELD_DISCOUNT_THRESHOLD_RATE,
+    ]) {
+      expect(() => dollarsToInclusiveCents(field, 0.1)).toThrow('not a dollar amount');
+    }
   });
 
   it('throws for a field with no row, so a new field cannot skip the GST decision', () => {
@@ -119,7 +141,7 @@ describe('mapPlanDetail: single rate', () => {
     expect(result.notImported).toEqual(
       expect.arrayContaining([
         'Controlled load "CL1" (rate structure not recognised)',
-        'Discounts (none added)',
+        'Discount "Discount 1" (calculation method not recognised)',
         'Incentives such as sign-up credits',
         'Metering charges',
       ]),
@@ -1114,5 +1136,286 @@ describe('mapPlanDetail: solar feed-in', () => {
     ]);
     entry.endDate = '9999-12-31';
     expect(mapOk(withFeedIn([entry])).notes).toEqual([NO_CL_NOTE]);
+  });
+});
+
+/** A CDR percentage discount entry. */
+function discount(
+  name: string,
+  rate: unknown,
+  { type = 'GUARANTEED', method = 'percentOfBill' } = {},
+): any {
+  return { displayName: name, type, methodUType: method, [method]: { rate } };
+}
+
+function withDiscounts(entries: unknown): any {
+  const body = minimalSingleRate();
+  body.data.electricityContract.discounts = entries;
+  return body;
+}
+
+/** The discounts without their random ids. */
+function discountsOf(body: unknown) {
+  return mapOk(body).plan.discounts.map(({ label, kind, percent, components }) => ({
+    label,
+    kind,
+    percent,
+    components,
+  }));
+}
+
+const CONDITIONAL_NOTE = (name: string, percent: number, ...details: string[]) =>
+  [
+    `The discount "${name}" (${percent}%) is conditional, so it counts only in the best-case total.`,
+    ...details,
+    'If you will not qualify, remove it.',
+  ].join(' ');
+const NO_CONDITION =
+  "The plan does not say what the condition is. Check the retailer's plan documents.";
+
+describe('mapPlanDetail: discounts', () => {
+  it('imports a guaranteed bill discount and a conditional usage discount', () => {
+    const body = readFixture('discounts-percentage.json');
+    const result = mapOk(body);
+    expect(discountsOf(body)).toEqual([
+      {
+        label: 'Example guaranteed discount',
+        kind: 'guaranteed',
+        percent: 10,
+        components: ['usage', 'supply'],
+      },
+      {
+        label: 'Example pay on time discount',
+        kind: 'conditional',
+        percent: 5,
+        components: ['usage'],
+      },
+    ]);
+    expect(new Set(result.plan.discounts.map((d) => d.id)).size).toBe(2);
+    expect(result.notes).toEqual([
+      NO_CL_NOTE,
+      CONDITIONAL_NOTE(
+        'Example pay on time discount',
+        5,
+        'The condition is: pay on time.',
+        'The plan says: "5% off usage charges when the bill is paid by the due date."',
+      ),
+    ]);
+    expect(result.notImported).toEqual([]);
+    expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
+  });
+
+  it('lists a fixed-amount discount with its amount, and still imports the plan', () => {
+    const result = mapOk(readFixture('discounts-fixed-amount.json'));
+    expect(result.plan.discounts).toEqual([]);
+    expect(result.notImported).toEqual([
+      'Discount "Example annual credit" (a fixed amount of $100.00, which Quokka cannot apply)',
+    ]);
+  });
+
+  it('gives a best-case total below the guaranteed total when the plan is priced', () => {
+    const { plan } = mapOk(readFixture('discounts-percentage.json'));
+    if (plan.type !== 'flat_rate') throw new Error('expected a flat_rate plan');
+    const usage = parseNem12(
+      readFileSync(new URL('../../../fixtures/nem12/nem12-golden.csv', import.meta.url), 'utf-8'),
+    ).nmis[0];
+    const mapping = JSON.parse(
+      readFileSync(
+        new URL('../../../fixtures/mapping/golden-register-mapping.json', import.meta.url),
+        'utf-8',
+      ),
+    );
+    const bill = computeFlatBill(plan, usage, mapping, { start: '2025-07-01', end: '2025-07-02' });
+    expect(bill.guaranteedDiscountCents).toBeGreaterThan(0);
+    expect(bill.bestCaseTotalCents).toBeLessThan(bill.guaranteedTotalCents);
+  });
+
+  it.each([
+    ['0.07', 7],
+    ['0.10', 10],
+    ['0.12345', 12.345],
+    ['1', 100],
+  ])('reads the rate %s as %d percent', (rate, percent) => {
+    expect(discountsOf(withDiscounts([discount('D', rate)]))[0].percent).toBe(percent);
+  });
+
+  it.each([undefined, '', 'abc', '0', '-0.1', '1.5', '10', 0.1])(
+    'does not import a rate it cannot read (%j)',
+    (rate) => {
+      const result = mapOk(withDiscounts([discount('D', rate)]));
+      expect(result.plan.discounts).toEqual([]);
+      expect(result.notImported).toEqual(['Discount "D" (the rate could not be read)']);
+    },
+  );
+
+  it('does not import a discount whose method block is missing', () => {
+    const entry = discount('D', '0.1');
+    delete entry.percentOfBill;
+    expect(mapOk(withDiscounts([entry])).notImported).toEqual([
+      'Discount "D" (the rate could not be read)',
+    ]);
+  });
+
+  it.each([['OTHER'], ['SOMETHING_NEW'], [undefined]])(
+    'does not import a discount of type %s',
+    (type) => {
+      const entry = discount('D', '0.1');
+      entry.type = type;
+      const result = mapOk(withDiscounts([entry]));
+      expect(result.plan.discounts).toEqual([]);
+      expect(result.notImported).toEqual([
+        'Discount "D" (Quokka cannot tell whether it always applies)',
+      ]);
+    },
+  );
+
+  it.each([['OTHER'], [undefined]])(
+    'imports a conditional discount with category %s and quotes its description',
+    (category) => {
+      const entry = discount('Loyalty', '0.03', { type: 'CONDITIONAL' });
+      entry.category = category;
+      entry.description = ' For members of the example club. ';
+      const result = mapOk(withDiscounts([entry]));
+      expect(result.plan.discounts[0].kind).toBe('conditional');
+      expect(result.notes).toContain(
+        CONDITIONAL_NOTE('Loyalty', 3, 'The plan says: "For members of the example club."'),
+      );
+    },
+  );
+
+  it('says so when a conditional discount does not state its condition', () => {
+    const result = mapOk(withDiscounts([discount('D', '0.03', { type: 'CONDITIONAL' })]));
+    expect(result.notes).toContain(CONDITIONAL_NOTE('D', 3, NO_CONDITION));
+  });
+
+  it('follows the type, not the category', () => {
+    const debit = discount('Debit', '0.01', { type: 'CONDITIONAL' });
+    debit.category = 'DIRECT_DEBIT';
+    const sure = discount('Sure', '0.02');
+    sure.category = 'PAY_ON_TIME';
+    expect(discountsOf(withDiscounts([debit, sure])).map((d) => d.kind)).toEqual([
+      'conditional',
+      'guaranteed',
+    ]);
+  });
+
+  it('imports two conditional discounts on one plan, each with its own note', () => {
+    const result = mapOk(
+      withDiscounts([
+        discount('A', '0.02', { type: 'CONDITIONAL' }),
+        discount('B', '0.01', { type: 'CONDITIONAL' }),
+      ]),
+    );
+    expect(result.plan.discounts.map((d) => d.percent)).toEqual([2, 1]);
+    expect(result.notes).toEqual([
+      NO_CL_NOTE,
+      CONDITIONAL_NOTE('A', 2, NO_CONDITION),
+      CONDITIONAL_NOTE('B', 1, NO_CONDITION),
+    ]);
+  });
+
+  it('imports the supported discount beside an unsupported one', () => {
+    const result = mapOk(
+      withDiscounts([
+        {
+          displayName: 'Credit',
+          type: 'GUARANTEED',
+          methodUType: 'fixedAmount',
+          fixedAmount: { amount: '365.00' },
+        },
+        discount('Ten', '0.1'),
+      ]),
+    );
+    expect(result.plan.discounts.map((d) => d.label)).toEqual(['Ten']);
+    expect(result.notImported).toEqual([
+      'Discount "Credit" (a fixed amount of $365.00, which Quokka cannot apply)',
+    ]);
+  });
+
+  it.each([
+    [{ amount: 'abc' }, 'a fixed amount, which Quokka cannot apply'],
+    [undefined, 'a fixed amount, which Quokka cannot apply'],
+  ])('lists a fixed amount it cannot read (%j) without quoting it', (fixedAmount, reason) => {
+    const entry = { displayName: 'C', type: 'OTHER', methodUType: 'fixedAmount', fixedAmount };
+    expect(mapOk(withDiscounts([entry])).notImported).toEqual([`Discount "C" (${reason})`]);
+  });
+
+  it.each([
+    [
+      { rate: '0.15', usageAmount: '1000' },
+      '15% above a usage threshold of 1000, which Quokka cannot apply',
+    ],
+    [undefined, 'a percentage above a usage threshold, which Quokka cannot apply'],
+  ])('lists an over-threshold discount (%j)', (percentOverThreshold, reason) => {
+    const entry = {
+      displayName: 'T',
+      type: 'GUARANTEED',
+      methodUType: 'percentOverThreshold',
+      percentOverThreshold,
+    };
+    const result = mapOk(withDiscounts([entry]));
+    expect(result.plan.discounts).toEqual([]);
+    expect(result.notImported).toEqual([`Discount "T" (${reason})`]);
+  });
+
+  it('lists every unsupported discount, even when two read the same', () => {
+    const credit = {
+      displayName: 'Credit',
+      type: 'GUARANTEED',
+      methodUType: 'fixedAmount',
+      fixedAmount: { amount: '50.00' },
+    };
+    expect(mapOk(withDiscounts([credit, credit])).notImported).toHaveLength(2);
+  });
+
+  it.each(['toString', '__proto__', undefined])(
+    'does not mistake the method %j for one it knows',
+    (method) => {
+      const entry = { displayName: 'D', type: 'GUARANTEED', methodUType: method };
+      expect(mapOk(withDiscounts([entry])).notImported).toEqual([
+        'Discount "D" (calculation method not recognised)',
+      ]);
+    },
+  );
+
+  it.each([
+    ['not a list', { displayName: 'x' }],
+    ['a list of junk', ['junk']],
+  ])('flags discount data that is %s', (_name, value) => {
+    const result = mapOk(withDiscounts(value));
+    expect(result.plan.discounts).toEqual([]);
+    expect(result.notImported).toEqual(['Discount "Discount 1" (could not be read)']);
+  });
+
+  it('flags unknown fields, and another method block, on a discount it imports', () => {
+    const entry = discount('D', '0.1');
+    entry.cap = '100';
+    entry.fixedAmount = { amount: '5.00' };
+    entry.percentOfBill.minimum = '1';
+    const result = mapOk(withDiscounts([entry]));
+    expect(result.plan.discounts).toHaveLength(1);
+    expect(result.notImported).toEqual([
+      'Other discount detail: cap',
+      'Other discount detail: fixedAmount',
+      'Other discount rate detail: minimum',
+    ]);
+  });
+
+  it('notes a stated end date on a discount', () => {
+    const entry = discount('D', '0.1');
+    entry.endDate = '2027-06-30';
+    expect(mapOk(withDiscounts([entry])).notes).toEqual([
+      NO_CL_NOTE,
+      'The discount "D" is published as ending on 2027-06-30. Check that it is still current.',
+    ]);
+  });
+
+  it('imports discounts into a time-of-use plan too', () => {
+    const body = readFixture('tou-plan.json');
+    body.data.electricityContract.discounts = [discount('D', '0.1')];
+    const result = mapOk(body);
+    expect(result.plan.type).toBe('time_of_use');
+    expect(result.plan.discounts).toHaveLength(1);
+    expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
   });
 });
