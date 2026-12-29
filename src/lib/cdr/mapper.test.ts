@@ -49,6 +49,11 @@ const AREA = 'Plan area: ENERGEX network, only postcodes 4000 (Quokka does not c
 /** The wording of each flag, for tests that are not about its category. */
 const texts = (flags: readonly ImportFlag[]) => flags.map((f) => f.text);
 
+/** Values that are present but are not text: an object, and a list that would print as text. */
+const UNREADABLE_VALUES = [{ value: '2027-06-30' }, ['2027-06-30']];
+
+const UNREADABLE_END = 'has an end date that could not be read. Check that it is still current.';
+
 /** Fresh single-rate response with the extras stripped, to build variants from. */
 function minimalSingleRate(): any {
   const body = readFixture('single-rate-plan.json');
@@ -931,6 +936,17 @@ describe('mapPlanDetail: controlled load', () => {
     expect(mapOk(withControlledLoad([entry])).notes).toEqual([CL_NOTE(22, 0)]);
   });
 
+  it.each(UNREADABLE_VALUES)('says so when the end date is %o', (endDate) => {
+    const entry = cl('CL1', '0.2000');
+    entry.endDate = endDate;
+    const result = mapOk(withControlledLoad([entry]));
+    expect(result.plan.controlledLoad.rateCentsPerKwh).toBe(22);
+    expect(result.notes).toEqual([
+      CL_NOTE(22, 0),
+      `The controlled load price "CL1" ${UNREADABLE_END}`,
+    ]);
+  });
+
   it('imports controlled load into a time-of-use plan too', () => {
     const body = readFixture('tou-plan.json');
     body.data.electricityContract.pricingModel = 'TIME_OF_USE_CONT_LOAD';
@@ -1039,6 +1055,51 @@ describe('mapPlanDetail: solar feed-in', () => {
       NO_CL_NOTE,
       LOWEST(3, '"Standard" 10 c/kWh up to 10 kWh; "Standard" 3 c/kWh'),
     ]);
+  });
+
+  it.each(UNREADABLE_VALUES)('says so when a step is capped at %o', (volume) => {
+    const entry = fit('Standard', '0.1000');
+    entry.singleTariff.rates[0].volume = volume;
+    entry.singleTariff.rates.push({ unitPrice: '0.0300' });
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(3);
+    expect(result.notes).toEqual([
+      NO_CL_NOTE,
+      LOWEST(3, '"Standard" 10 c/kWh up to a volume that could not be read; "Standard" 3 c/kWh'),
+    ]);
+  });
+
+  it('still counts a cap it cannot read as a cap', () => {
+    const entry = fit('Standard', '0.1000');
+    entry.singleTariff.rates[0].volume = { kWh: 10 };
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+    expect(result.notImported).toEqual([
+      'Solar feed-in tariff "Standard": $0.1000 per kWh up to a volume that could not be read (only capped rates, so the price above the cap is unknown)',
+      FEED_IN_LEFT,
+    ]);
+  });
+
+  /** One window with no name of its own, so it is named after its type. */
+  function unnamedWindow(type: unknown): any {
+    const entry = timeVarying('Solar', '0.0800');
+    const window = entry.timeVaryingTariffs[0];
+    delete window.displayName;
+    window.type = type;
+    return entry;
+  }
+
+  it.each([...UNREADABLE_VALUES, '', '  ', undefined])(
+    'numbers an unnamed window whose type is %o',
+    (type) => {
+      const result = mapOk(withFeedIn([unnamedWindow(type)]));
+      expect(result.notes).toEqual([NO_CL_NOTE, LOWEST(8, '"Solar (window 1)" 8 c/kWh')]);
+    },
+  );
+
+  it('names an unnamed window after a readable type', () => {
+    const result = mapOk(withFeedIn([unnamedWindow('PEAK')]));
+    expect(result.notes).toEqual([NO_CL_NOTE, LOWEST(8, '"Solar (PEAK)" 8 c/kWh')]);
   });
 
   it('takes the lowest window of a time-varying feed-in, which may be 0', () => {
@@ -1331,6 +1392,14 @@ describe('mapPlanDetail: solar feed-in', () => {
     ]);
     entry.endDate = '9999-12-31';
     expect(mapOk(withFeedIn([entry])).notes).toEqual([NO_CL_NOTE]);
+  });
+
+  it.each(UNREADABLE_VALUES)('says so when the end date is %o', (endDate) => {
+    const entry = fit('Standard', '0.0500');
+    entry.endDate = endDate;
+    const result = mapOk(withFeedIn([entry]));
+    expect(result.plan.feedInRateCentsPerKwh).toBe(5);
+    expect(result.notes).toEqual([NO_CL_NOTE, `The feed-in rate "Standard" ${UNREADABLE_END}`]);
   });
 });
 
@@ -1650,6 +1719,15 @@ describe('mapPlanDetail: discounts', () => {
     expect(mapOk(withDiscounts([entry])).notes).toEqual([
       NO_CL_NOTE,
       'The discount "D" is published as ending on 2027-06-30. Check that it is still current.',
+    ]);
+  });
+
+  it.each(UNREADABLE_VALUES)('says so when the end date of a discount is %o', (endDate) => {
+    const entry = discount('D', '0.1');
+    entry.endDate = endDate;
+    expect(mapOk(withDiscounts([entry])).notes).toEqual([
+      NO_CL_NOTE,
+      `The discount "D" ${UNREADABLE_END}`,
     ]);
   });
 

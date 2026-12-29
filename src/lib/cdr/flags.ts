@@ -106,6 +106,13 @@ export function quoted(value: unknown, what: string): string {
   return text ? `"${text}"` : `${what} could not be read`;
 }
 
+/** " up to 10 kWh" for a published volume cap, or '' where there is none. */
+export function capSuffix(volume: unknown, unit: string): string {
+  if (!isPresent(volume)) return '';
+  const text = readableText(volume);
+  return ` up to ${text ? `${text} ${unit}` : 'a volume that could not be read'}`;
+}
+
 /** A dollar amount exactly as published. No GST is added: it is only shown, never billed. */
 export function dollars(value: unknown): string {
   if (!isPresent(value)) return '';
