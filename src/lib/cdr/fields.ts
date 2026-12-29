@@ -13,6 +13,8 @@ const FEED_IN = 'electricityContract.solarFeedInTariff[]';
 const LINK = 'a link to the retailer’s own pages';
 const LABEL = 'a label; the price under it is read separately';
 const BLOCK_PERIOD = 'the period for stepped rates, which are flagged when present';
+// Quokka compares Queensland plans. In a state with daylight saving, the two would differ.
+const TIME_ZONE = 'Queensland has no daylight saving, so LOCAL and AEST agree there';
 
 export const DESCRIPTIVE_FIELDS: Readonly<Record<string, string>> = {
   effectiveFrom: 'the date the plan was first offered',
@@ -28,7 +30,7 @@ export const DESCRIPTIVE_FIELDS: Readonly<Record<string, string>> = {
   'additionalInformation.pricingUri': LINK,
   'additionalInformation.bundleUri': LINK,
 
-  'electricityContract.timeZone': 'Queensland has no daylight saving, so LOCAL and AEST agree',
+  'electricityContract.timeZone': TIME_ZONE,
   'electricityContract.paymentOption':
     'how you can pay; payment fees and discounts are published separately',
   'electricityContract.billFrequency': 'how often the bill arrives; prices are per day and per kWh',
@@ -37,7 +39,7 @@ export const DESCRIPTIVE_FIELDS: Readonly<Record<string, string>> = {
 
   [`${PERIOD}.type`]: 'the kind of charge the period describes; it does not change the rate',
   [`${PERIOD}.displayName`]: LABEL,
-  [`${PERIOD}.timeZone`]: 'Queensland has no daylight saving, so LOCAL and AEST agree',
+  [`${PERIOD}.timeZone`]: TIME_ZONE,
   [`${PERIOD}.singleRate.displayName`]: LABEL,
   [`${PERIOD}.singleRate.description`]: LABEL,
   [`${PERIOD}.singleRate.period`]: BLOCK_PERIOD,

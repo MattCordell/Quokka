@@ -553,7 +553,9 @@
     {#if emeRefusal}
       <ImportReviewPanel
         heading={`Could not import ${planLabel(emeRefusal.planName)}`}
-        summary="The form below is unchanged. You can still enter the plan manually."
+        summary={emeReview
+          ? `The form below is unchanged: it still holds ${planLabel(emeReview.plan.name)}, imported earlier. Discard that plan first if you want to enter this one manually.`
+          : 'The form below is unchanged. You can still enter the plan manually.'}
         planLabel={planLabel(emeRefusal.planName)}
         planUrl={emeRefusal.emeUrl}
         reasons={emeRefusal.reasons}

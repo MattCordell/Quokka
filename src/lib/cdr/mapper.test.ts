@@ -1697,6 +1697,33 @@ describe('the review flags of an imported plan', () => {
     expect(mapOk(body).notImported).toEqual(['Other additional information detail: exitFee']);
   });
 
+  it('says a fee rate is a share of the bill only where its term says so', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.fees = [
+      { type: 'CC_PROCESSING', term: 'FIXED', rate: '0.015' },
+      { type: 'CC_PROCESSING', term: 'PERCENT_OF_BILL', rate: '0.015' },
+    ];
+    expect(mapOk(body).notImported).toEqual([
+      'Fee "Credit card processing": 1.5%, fixed fee (not included in bills)',
+      'Fee "Credit card processing": 1.5% of the bill (not included in bills)',
+    ]);
+  });
+
+  it('quotes a charge rate of 1 as published, as discounts do, but reads a share of 1 as 100%', () => {
+    const body = minimalSingleRate();
+    const contract = body.data.electricityContract;
+    contract.fees = [{ type: 'OTHER', term: 'PERCENT_OF_BILL', rate: '1' }];
+    contract.greenPowerCharges = [
+      { displayName: 'G', tiers: [{ percentGreen: '1', rate: '1.0' }] },
+    ];
+    contract.intrinsicGreenPower = { greenPercentage: '1' };
+    expect(mapOk(body).notImported).toEqual([
+      'Fee "Other": rate published as "1" (not included in bills)',
+      'Green power charge "G": 100% green costs rate published as "1.0" (not included in bills)',
+      'Green power included in the plan: 100% (Quokka does not show green power)',
+    ]);
+  });
+
   it('flags an unreadable item and an unreadable list instead of dropping them', () => {
     const body = minimalSingleRate();
     body.data.electricityContract.fees = ['junk'];

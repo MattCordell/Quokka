@@ -10,10 +10,11 @@ import {
   flag,
   frequency,
   otherDetails,
-  percentage,
+  chargeRate,
   priced,
   quoted,
   recordList,
+  share,
   textList,
   uniqueFlags,
   type FlagCategory,
@@ -166,12 +167,12 @@ function feeFlags(value: unknown): ImportFlag[] {
     path: `${CONTRACT}.fees[]`,
     name: (fee) => enumName(fee.type),
     details: (fee) => {
-      const rate = percentage(fee.rate);
+      const rate = chargeRate(fee.rate);
       const term = readableText(fee.term);
       return [
         dollars(fee.amount),
-        // Only a percentage reads as a share of the bill, not an unreadable or quoted value.
-        rate.endsWith('%') ? `${rate} of the bill` : rate,
+        // Only the term says what a rate is a share of, and an unread value is a share of nothing.
+        term === 'PERCENT_OF_BILL' && rate.endsWith('%') ? `${rate} of the bill` : rate,
         FEE_TERMS[term] ?? enumName(term),
         quoted(fee.description, 'description'),
       ];
@@ -191,8 +192,8 @@ const GREEN_CHARGE_TYPES: Readonly<Record<string, string>> = {
 
 function greenTier(tier: unknown): string {
   if (!isRecord(tier)) return 'a tier could not be read';
-  const level = percentage(tier.percentGreen);
-  const price = [dollars(tier.amount), percentage(tier.rate)].filter((p) => p !== '').join(' and ');
+  const level = share(tier.percentGreen);
+  const price = [dollars(tier.amount), chargeRate(tier.rate)].filter((p) => p !== '').join(' and ');
   return [level && `${level} green`, price].filter((p) => p !== '').join(' costs ');
 }
 
@@ -233,11 +234,11 @@ function greenPowerFlags(value: unknown): ImportFlag[] {
 
 function intrinsicGreenPowerFlags(value: unknown): ImportFlag[] {
   if (!isPresent(value)) return [];
-  const share = isRecord(value) ? percentage(value.greenPercentage) : '';
+  const included = isRecord(value) ? share(value.greenPercentage) : '';
   return [
     flag('green-power', {
       what: 'Green power included in the plan',
-      details: [share],
+      details: [included],
       why: 'Quokka does not show green power',
     }),
     ...otherDetails(
