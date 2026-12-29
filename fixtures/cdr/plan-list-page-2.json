@@ -1,0 +1,90 @@
+{
+  "data": {
+    "plans": [
+      {
+        "planId": "ORI0000108MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Ended Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        },
+        "effectiveTo": "2025-12-15T00:00:00.000Z"
+      },
+      {
+        "planId": "ORI0000109MRE1@EME",
+        "effectiveFrom": "2099-01-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Future Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000110MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Both Areas Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex",
+            "Ergon"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000111MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Open To All",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      }
+    ]
+  },
+  "links": {
+    "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans?page=2"
+  },
+  "meta": {
+    "totalRecords": 11,
+    "totalPages": 2
+  }
+}
