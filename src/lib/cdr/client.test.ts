@@ -224,6 +224,13 @@ describe('fetchPlanList', () => {
     expect(fn).toHaveBeenCalledTimes(4);
   });
 
+  it('counts against the higher total when a plan is published between readings', async () => {
+    const fn = pagedStub((_page, size) =>
+      size === 1000 ? listPage(['A', 'A'], 2, 1) : listPage(['A'], 3, 1),
+    );
+    expect(await fetchPlanList('origin', fn)).toMatchObject({ ok: true, missing: 2 });
+  });
+
   it('counts the plans still missing after the second reading', async () => {
     const fn = pagedStub(() => listPage(['A', 'A'], 3, 1));
     expect(await fetchPlanList('origin', fn)).toMatchObject({ ok: true, missing: 2 });
