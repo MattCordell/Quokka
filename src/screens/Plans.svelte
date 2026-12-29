@@ -780,7 +780,11 @@
     <p class="note">
       The controlled load rate and supply charge only apply to a household with a register mapped to
       Controlled Load — otherwise it shows as "not applicable" on a bill, regardless of what's
-      entered here.
+      entered here. The supply charge is billed once for each controlled load circuit.
+    </p>
+    <p class="note">
+      A controlled load rate of 0 means the plan does not offer controlled load. That usage is then
+      priced on the regular tariff, and no controlled load supply charge applies.
     </p>
 
     <button type="submit" disabled={!formValid}>
