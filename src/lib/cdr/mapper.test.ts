@@ -1502,7 +1502,7 @@ describe('the review flags of an imported plan', () => {
       'Contract term: 1 year',
       AREA,
       'Meter types: Type 4 (Quokka does not know your meter type)',
-      'Plan closes to new customers: 2027-06-30T00:00:00Z',
+      'Plan closes to new customers: 2027-06-30',
       'Demand charge "Example summer demand": $0.1500 per KW excl. GST, charged per month, measured per day, 16:00 to 21:00 on MON TUE WED THU FRI (Quokka cannot price demand charges)',
     ]);
   });
@@ -1697,6 +1697,14 @@ describe('the review flags of a refused plan', () => {
     const gas = minimalSingleRate();
     gas.data.fuelType = 'GAS';
     expect(mapRefused(gas).reasons).toEqual(['Gas plan (Quokka compares electricity plans only)']);
+  });
+
+  it('says so when a tariff period has no rate structure', () => {
+    const body = minimalSingleRate();
+    delete body.data.electricityContract.tariffPeriod[0].rateBlockUType;
+    expect(mapRefused(body).reasons).toEqual([
+      'Tariff period "Usage" (its rate structure could not be read)',
+    ]);
   });
 
   it('does not say a feed-in rate was left at 0, because nothing was filled in', () => {

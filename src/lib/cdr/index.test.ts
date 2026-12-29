@@ -170,7 +170,9 @@ describe('importPlanFromEme: the review panel', () => {
       plan('single-rate-many-flags.json'),
     );
     if (!result.ok) throw new Error(result.message);
-    expect(result.emeUrl).toBe('https://www.energymadeeasy.gov.au/plan?id=ORI0000010MRE1');
+    expect(result.emeUrl).toBe(
+      'https://www.energymadeeasy.gov.au/plan?id=ORI0000010MRE1&postcode=4000',
+    );
   });
 
   it('carries the reasons, flags and link of a refused plan', async () => {
