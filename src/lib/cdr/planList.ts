@@ -11,13 +11,12 @@ import {
   type FetchFn,
   type PlanDetailResult,
 } from './client';
+import { DISTRIBUTORS, queenslandDistributors, type Distributor } from './distributors';
 import { MANUAL } from './index';
 import { mapControlledLoad, mapPlanDetail } from './mapper';
 import { entryList } from './values';
 
-/** The two Queensland distributors, spelt as Energy Made Easy publishes them. */
-export const DISTRIBUTORS = ['Energex', 'Ergon'] as const;
-export type Distributor = (typeof DISTRIBUTORS)[number];
+export type { Distributor };
 
 export interface PlanNameGroup {
   name: string;
@@ -72,10 +71,7 @@ function isOnSale(plan: Rec, now: Date): boolean {
 }
 
 function distributorsOf(plan: Rec): Distributor[] {
-  const listed = isRecord(plan.geography) ? plan.geography.distributors : undefined;
-  if (!Array.isArray(listed)) return [];
-  const names = new Set(listed.map((d) => String(d).trim().toLowerCase()));
-  return DISTRIBUTORS.filter((d) => names.has(d.toLowerCase()));
+  return queenslandDistributors(isRecord(plan.geography) ? plan.geography.distributors : undefined);
 }
 
 const compareText = (a: string, b: string) => a.localeCompare(b, 'en-AU', { numeric: true });
