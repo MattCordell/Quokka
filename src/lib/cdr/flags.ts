@@ -101,6 +101,11 @@ export function dollars(value: unknown): string {
   return parseAmount(value) === null ? 'amount could not be read' : `$${readableText(value)}`;
 }
 
+/** A dollar amount with what it is per; an unreadable amount takes no unit. */
+export function priced(value: unknown, per: string): string {
+  return parseAmount(value) === null ? dollars(value) : `${dollars(value)} ${per}`;
+}
+
 /** A CDS RateString is a fraction ("0.10" is 10%). Above 1 it is not one, so it is quoted. */
 export function percentage(value: unknown): string {
   if (!isPresent(value)) return '';

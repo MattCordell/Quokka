@@ -41,6 +41,10 @@ export const FIELD_CL_UNIT_PRICE =
   'electricityContract.controlledLoad[].singleRate.rates[].unitPrice';
 export const FIELD_CL_DAILY_SUPPLY_CHARGE =
   'electricityContract.controlledLoad[].singleRate.dailySupplyCharge';
+export const FIELD_CL_TOU_UNIT_PRICE =
+  'electricityContract.controlledLoad[].timeOfUseRates[].rates[].unitPrice';
+export const FIELD_CL_TOU_DAILY_SUPPLY_CHARGE =
+  'electricityContract.controlledLoad[].timeOfUseRates[].dailySupplyCharge';
 export const FIELD_FEED_IN_UNIT_PRICE =
   'electricityContract.solarFeedInTariff[].singleTariff.rates[].unitPrice';
 export const FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE =
@@ -106,6 +110,20 @@ export const GST_MAPPING: readonly GstRow[] = [
     cdsVersion: CDS_VERSION,
     source:
       'EnergyPlanControlledLoadV2_singleRate.dailySupplyCharge: "The daily supply charge (exclusive of GST) for this controlled load tier."',
+  },
+  {
+    cdrField: FIELD_CL_TOU_UNIT_PRICE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanControlledLoadV2_timeOfUseRates.rates.unitPrice: "Unit price of usage per measure unit (exclusive of GST)." Shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_CL_TOU_DAILY_SUPPLY_CHARGE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanControlledLoadV2_timeOfUseRates.dailySupplyCharge: "The daily supply charge (exclusive of GST) for this controlled load tier." Shown in a flag only (#81).',
   },
   {
     cdrField: FIELD_FEED_IN_UNIT_PRICE,

@@ -34,12 +34,15 @@ import {
 import {
   availabilityFlags,
   contractItemFlags,
+  controlledLoadPrices,
   demandFlags,
+  feedInPrices,
   generalUnitPriceFlags,
   meteringFlags,
   termFlags,
 } from './items';
 import {
+  OPEN_END_DATE,
   entryList,
   entryName,
   isPresent,
@@ -175,8 +178,6 @@ const KNOWN_TIME_VARIATION_KEYS = knownKeys(`${FEED_IN}.timeVaryingTariffs[].tim
 const DISCOUNT_KEYS = ['displayName', 'description', 'type', 'category', 'endDate', 'methodUType'];
 const KNOWN_PERCENT_DISCOUNT_KEYS = knownKeys(`${DISCOUNT}.percentOfBill`, ['rate']);
 const COVERAGE_INTERVAL_MINUTES = 30;
-/** The end date the CDR uses for "no end". */
-const OPEN_END_DATE = '9999-12-31';
 
 /** mm-dd -> day number in a leap year, so 02-29 is valid. */
 function dayOfYear(mmdd: string): number | null {
@@ -358,7 +359,14 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   for (const [index, entry] of entries.entries()) {
     const name = entryName(entry, `Controlled load ${index + 1}`);
     const refuse = (why: string) =>
-      notImported.push(flag('controlled-load', { what: 'Controlled load', name, why }));
+      notImported.push(
+        flag('controlled-load', {
+          what: 'Controlled load',
+          name,
+          details: controlledLoadPrices(entry),
+          why,
+        }),
+      );
 
     if (!isRecord(entry)) {
       refuse('could not be read');
@@ -580,19 +588,19 @@ function mapFeedIn(value: unknown): FeedInMapResult {
   const entries = entryList(value);
   const retailer: { entry: Rec; name: string }[] = [];
   const notImported: ImportFlag[] = [];
-  const feedInFlag = (name: string, why: string, what = 'Solar feed-in tariff') =>
-    notImported.push(flag('feed-in', { what, name, why }));
+  const feedInFlag = (entry: unknown, name: string, why: string, what = 'Solar feed-in tariff') =>
+    notImported.push(flag('feed-in', { what, name, details: feedInPrices(entry), why }));
 
   for (const [index, entry] of entries.entries()) {
     const name = entryName(entry, `Feed-in ${index + 1}`);
     if (!isRecord(entry)) {
-      feedInFlag(name, 'could not be read');
+      feedInFlag(entry, name, 'could not be read');
     } else if (entry.payerType === 'RETAILER') {
       retailer.push({ entry, name });
     } else if (entry.payerType === 'GOVERNMENT') {
-      feedInFlag(name, 'not added to the feed-in rate', 'Government solar feed-in tariff');
+      feedInFlag(entry, name, 'not added to the feed-in rate', 'Government solar feed-in tariff');
     } else {
-      feedInFlag(name, 'payer not recognised');
+      feedInFlag(entry, name, 'payer not recognised');
     }
   }
 
@@ -613,7 +621,7 @@ function mapFeedIn(value: unknown): FeedInMapResult {
       lists.push(...read.lists);
       other.push(...read.otherDetails);
     } else {
-      feedInFlag(name, read.reason);
+      feedInFlag(entry, name, read.reason);
       unreadable = true;
     }
   }
@@ -623,6 +631,7 @@ function mapFeedIn(value: unknown): FeedInMapResult {
     notImported.push(
       flag('feed-in', {
         what: `Solar feed-in tariff ${names}`,
+        details: retailer.flatMap(({ entry }) => feedInPrices(entry)),
         why: 'only capped rates, so the price above the cap is unknown',
       }),
     );
@@ -706,16 +715,32 @@ function unsupportedMethodReason(entry: Rec): string {
   return 'calculation method not recognised';
 }
 
-function conditionalDiscountNote(entry: Rec, name: string, percent: number): string {
+/** The condition and description a discount publishes, as sentences. */
+function discountDetails(entry: Rec): string[] {
   const condition = DISCOUNT_CONDITIONS.get(entry.category);
   const description = typeof entry.description === 'string' ? entry.description.trim() : '';
-  const details = [
+  return [
     ...(condition ? [`The condition is: ${condition}.`] : []),
     // The closing full stop keeps a description that lacks one from running into the next sentence.
     ...(description
       ? [`The plan says: "${description}"${/[.!?]$/.test(description) ? '' : '.'}`]
       : []),
   ];
+}
+
+/** Null when a guaranteed discount publishes nothing that could limit it. */
+function guaranteedDiscountNote(entry: Rec, name: string, percent: number): string | null {
+  const details = discountDetails(entry);
+  if (details.length === 0) return null;
+  return [
+    `The discount "${name}" (${percent}%) is published as guaranteed, so it counts in every total.`,
+    ...details,
+    'If it is limited or has a condition you will not meet, change or remove it.',
+  ].join(' ');
+}
+
+function conditionalDiscountNote(entry: Rec, name: string, percent: number): string {
+  const details = discountDetails(entry);
   if (details.length === 0) {
     details.push(
       "The plan does not say what the condition is. Check the retailer's plan documents.",
@@ -746,7 +771,8 @@ function mapDiscounts(value: unknown): DiscountMapResult {
 
   for (const [index, entry] of entryList(value).entries()) {
     const name = entryName(entry, `Discount ${index + 1}`);
-    const refuse = (why: string) => refused.push(flag('discount', { what: 'Discount', name, why }));
+    const refuse = (why: string, amount = '') =>
+      refused.push(flag('discount', { what: 'Discount', name, details: [amount], why }));
 
     if (!isRecord(entry)) {
       refuse('could not be read');
@@ -757,14 +783,14 @@ function mapDiscounts(value: unknown): DiscountMapResult {
       refuse(unsupportedMethodReason(entry));
       continue;
     }
-    const kind = DISCOUNT_KIND_BY_TYPE.get(entry.type);
-    if (!kind) {
-      refuse('Quokka cannot tell whether it always applies');
-      continue;
-    }
     const method = String(entry.methodUType);
     const block = entry[method];
     const percent = isRecord(block) ? parsePercent(block.rate) : null;
+    const kind = DISCOUNT_KIND_BY_TYPE.get(entry.type);
+    if (!kind) {
+      refuse('Quokka cannot tell whether it always applies', percent === null ? '' : `${percent}%`);
+      continue;
+    }
     if (percent === null) {
       refuse('the rate could not be read');
       continue;
@@ -777,7 +803,11 @@ function mapDiscounts(value: unknown): DiscountMapResult {
       percent,
       components: [...components],
     });
-    if (kind === 'conditional') notes.add(conditionalDiscountNote(entry, name, percent));
+    const note =
+      kind === 'conditional'
+        ? conditionalDiscountNote(entry, name, percent)
+        : guaranteedDiscountNote(entry, name, percent);
+    if (note) notes.add(note);
     for (const note of endDateNotes(entry, `The discount "${name}"`)) notes.add(note);
     other.push(
       ...otherDetails(entry, knownKeys(DISCOUNT, [...DISCOUNT_KEYS, method]), 'discount'),
