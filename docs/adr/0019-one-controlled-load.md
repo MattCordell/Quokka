@@ -33,6 +33,8 @@ those hours are written. Matching the published text left a capped step alone wh
 the same hours another way, and the import then filled in 0.
 
 - **The hours must match exactly.** A capped step inside a wider uncapped window is still alone.
+- **Inclusive ends are recognised only on the half hour,** as elsewhere. An end of `20:44` and an
+  end of `20:45` therefore differ, and steps that differ only in this are not gathered.
 - **Unreadable hours gather with nothing,** even when two steps write them the same way. A capped
   step with unreadable hours therefore leaves the rate at 0, even beside a single tariff, and the
   import gives the unread times as the reason.
