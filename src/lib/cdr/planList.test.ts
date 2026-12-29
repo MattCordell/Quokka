@@ -223,8 +223,15 @@ describe('describeVersion', () => {
   it('gives the reason and the ID for a plan that cannot be imported', () => {
     const label = labelOf(detailBody('tou-plan-seasonal'));
     expect(label).toMatch(
-      /^Cannot be imported: .*seasonal.* no controlled load, .* ORI0000001MRE1$/,
+      /^Cannot be imported: Seasonal rates: .*\)\. Other details: no controlled load, .*ORI0000001MRE1$/,
     );
+  });
+
+  it('gives every reason for a refusal, without the advice the review panel adds', () => {
+    const label = labelOf(detailBody('refused-stepped-banded'));
+    expect(label).toContain('Banded daily supply charge');
+    expect(label).toContain('); Usage rates "Anytime" (stepped rates');
+    expect(label).not.toContain('plan documents');
   });
 
   it('gives the reason and the ID when details did not load', () => {

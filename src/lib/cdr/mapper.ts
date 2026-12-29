@@ -2,7 +2,8 @@
  * Maps a CDR Get Generic Plan Detail response to a Quokka Plan (ADR-0018). Framework-agnostic
  * (ADR-0013): no Svelte or DOM imports. Phase 2a scope: electricity plans with one whole-year
  * tariff period become a FlatPlan (single rate) or a TouPlan (time of use); everything else is
- * either rejected with a clear reason or listed as "not imported". Nothing is silently dropped.
+ * either refused with every reason Quokka can name, or flagged as "not imported" (#81). Nothing
+ * is silently dropped.
  *
  * Band Coverage is deliberately not judged here. A TouPlan with a Gap or Overlap is still
  * returned, so the editor can show the named errors and block saving (analyzeCoverage).
@@ -18,6 +19,8 @@ import {
   type TouBand,
   type TouPlan,
 } from '../plan/types';
+import { knownKeys } from './fields';
+import { flag, otherDetails, uniqueFlags, type ImportFlag } from './flags';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
@@ -28,186 +31,153 @@ import {
   FIELD_TOU_UNIT_PRICE,
   dollarsToInclusiveCents,
 } from './gst';
+import {
+  availabilityFlags,
+  contractItemFlags,
+  controlledLoadPrices,
+  demandFlags,
+  feedInPrices,
+  generalUnitPriceFlags,
+  meteringFlags,
+  termFlags,
+} from './items';
+import {
+  OPEN_END_DATE,
+  entryList,
+  entryName,
+  isPresent,
+  isRecord,
+  parseAmount,
+  readableText,
+  type Rec,
+} from './values';
 
 export type MapFailureKind = 'unsupported' | 'unexpected';
+
+/** A plan that Quokka understands but cannot represent, with everything the user should check. */
+export interface MapRefusal {
+  ok: false;
+  kind: 'unsupported';
+  message: string;
+  /** The plan's display name; empty when it has none. */
+  planName: string;
+  /** Why the plan cannot be imported. */
+  reasons: ImportFlag[];
+  /** The plan's other features that Quokka cannot represent. */
+  notImported: ImportFlag[];
+}
 
 export type MapResult =
   | {
       ok: true;
       plan: Plan;
-      notImported: string[];
+      notImported: ImportFlag[];
       /** Changes the mapper made to what the CDR said, such as inclusive ends normalised. */
       adjustments: string[];
       /** Choices the mapper made that the user should check before saving. */
       notes: string[];
     }
-  | { ok: false; kind: MapFailureKind; message: string };
+  | MapRefusal
+  | { ok: false; kind: 'unexpected'; message: string };
 
-type Rec = Record<string, unknown>;
+type Failure = { ok: false; kind: 'unexpected'; message: string };
 
-function isRecord(value: unknown): value is Rec {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function fail(message: string): Failure {
+  return { ok: false, kind: 'unexpected', message };
 }
 
-function fail(kind: MapFailureKind, message: string): MapResult {
-  return { ok: false, kind, message };
-}
+const CONTRACT = 'electricityContract';
+const PERIOD = `${CONTRACT}.tariffPeriod[]`;
+const TOU_RATE = `${PERIOD}.timeOfUseRates[]`;
+const CONTROLLED_LOAD = `${CONTRACT}.controlledLoad[]`;
+const FEED_IN = `${CONTRACT}.solarFeedInTariff[]`;
+const DISCOUNT = `${CONTRACT}.discounts[]`;
 
-/** An AmountString is a decimal string such as "0.2416". */
-function parseAmount(value: unknown): number | null {
-  if (typeof value !== 'string' || value.trim() === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
-function isPresent(value: unknown): boolean {
-  if (value === undefined || value === null) return false;
-  if (Array.isArray(value)) return value.length > 0;
-  if (isRecord(value)) return Object.keys(value).length > 0;
-  if (typeof value === 'string') return value.trim() !== '';
-  return true;
-}
-
-// Parts of the electricity contract that carry money or conditions Quokka cannot represent yet.
-// Listed to the user when present. Controlled load, solar feed-in and discounts have mappers below.
-const NOT_IMPORTED_CONTRACT_PARTS: ReadonlyArray<readonly [string, string]> = [
-  ['incentives', 'Incentives such as sign-up credits'],
-  ['fees', 'Fees such as payment processing or late payment'],
-  ['greenPowerCharges', 'Green power charges'],
-  ['intrinsicGreenPower', 'Green power included in the plan'],
-  ['eligibility', 'Eligibility conditions'],
-  ['additionalFeeInformation', 'Additional fee information'],
-];
-
-// Contract and plan fields that describe the offer but are not prices; reviewed in the
-// retailer's plan documents. Anything outside this set and the sets above is listed as "other",
-// so a field added by a later CDS version is flagged instead of vanishing.
-const MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS = new Set([
+// The keys read or flagged at each level. knownKeys adds the descriptive ones (fields.ts), and
+// anything else is flagged as "other", at every level the mapper reads, not only at the top.
+const KNOWN_PLAN_KEYS = knownKeys('', [
+  'planId',
+  'displayName',
+  'brandName',
+  'fuelType',
+  'customerType',
+  'effectiveTo',
+  'geography',
+  'meteringCharges',
+  'gasContract',
+  CONTRACT,
+]);
+const KNOWN_CONTRACT_KEYS = knownKeys(CONTRACT, [
   'pricingModel',
   'tariffPeriod',
-  'timeZone',
+  'controlledLoad',
+  'solarFeedInTariff',
+  'discounts',
+  'incentives',
+  'fees',
+  'greenPowerCharges',
+  'intrinsicGreenPower',
+  'eligibility',
+  'additionalFeeInformation',
   'isFixed',
   'variation',
-  'onExpiryDescription',
-  'paymentOption',
-  'terms',
-  'meterTypes',
-  'billFrequency',
-  'coolingOffDays',
   'termType',
   'benefitPeriod',
-  'controlledLoad', // mapControlledLoad
-  'solarFeedInTariff', // mapFeedIn
-  'discounts', // mapDiscounts
-  ...NOT_IMPORTED_CONTRACT_PARTS.map(([key]) => key),
+  'onExpiryDescription',
+  'meterTypes',
 ]);
-
-const MAPPED_OR_DESCRIPTIVE_PLAN_KEYS = new Set([
-  'planId',
-  'effectiveFrom',
-  'effectiveTo',
-  'lastUpdated',
-  'displayName',
-  'description',
-  'type',
-  'fuelType',
-  'brand',
-  'brandName',
-  'applicationUri',
-  'additionalInformation',
-  'customerType',
-  'geography',
-  'electricityContract',
-  'gasContract',
-  'meteringCharges',
-]);
-
-// Keys the mapper reads or that only describe a tariff period, its single rate, or one rate.
-// Anything else present is listed as "other" so a price field added by a later CDS version
-// is flagged, at every level the mapper reads, not only at the top.
-const KNOWN_PERIOD_BASE_KEYS = [
-  'type',
-  'displayName',
+const PERIOD_KEYS = [
   'startDate',
   'endDate',
-  'timeZone',
+  'rateBlockUType',
   'dailySupplyChargeType',
   'dailySupplyCharge',
-  'rateBlockUType',
-  'demandCharges', // listed explicitly below
+  'bandedDailySupplyCharges',
+  'demandCharges',
 ];
 // The rate block a branch reads is known; the other branch's block, if present, is not.
-const KNOWN_FLAT_PERIOD_KEYS = new Set([...KNOWN_PERIOD_BASE_KEYS, 'singleRate']);
-const KNOWN_TOU_PERIOD_KEYS = new Set([...KNOWN_PERIOD_BASE_KEYS, 'timeOfUseRates']);
-const KNOWN_SINGLE_RATE_KEYS = new Set([
-  'displayName',
-  'description',
-  'period',
-  'rates',
-  'generalUnitPrice', // listed explicitly below
+const KNOWN_PERIOD_KEYS = knownKeys(PERIOD, PERIOD_KEYS);
+const KNOWN_FLAT_PERIOD_KEYS = knownKeys(PERIOD, [...PERIOD_KEYS, 'singleRate']);
+const KNOWN_TOU_PERIOD_KEYS = knownKeys(PERIOD, [...PERIOD_KEYS, 'timeOfUseRates']);
+const KNOWN_SINGLE_RATE_KEYS = knownKeys(`${PERIOD}.singleRate`, ['rates', 'generalUnitPrice']);
+const KNOWN_RATE_KEYS = knownKeys(`${PERIOD}.singleRate.rates[]`, [
+  'unitPrice',
+  'measureUnit',
+  'volume',
 ]);
-const KNOWN_RATE_KEYS = new Set(['unitPrice', 'measureUnit', 'volume']);
-const KNOWN_TOU_RATE_KEYS = new Set([
-  'displayName',
-  'description',
-  'type',
-  'period',
-  'rates',
-  'timeOfUse',
+const KNOWN_TOU_RATE_KEYS = knownKeys(TOU_RATE, ['displayName', 'rates', 'timeOfUse']);
+const KNOWN_TIME_WINDOW_KEYS = knownKeys(`${TOU_RATE}.timeOfUse[]`, [
+  'days',
+  'startTime',
+  'endTime',
 ]);
-const KNOWN_TIME_WINDOW_KEYS = new Set(['days', 'startTime', 'endTime']);
-const KNOWN_CONTROLLED_LOAD_KEYS = new Set([
+const KNOWN_CONTROLLED_LOAD_KEYS = knownKeys(CONTROLLED_LOAD, [
   'displayName',
   'rateBlockUType',
-  'startDate',
   'endDate',
   'singleRate',
 ]);
-const KNOWN_CONTROLLED_LOAD_SINGLE_RATE_KEYS = new Set([
-  'displayName',
-  'description',
-  'period',
+const KNOWN_CONTROLLED_LOAD_SINGLE_RATE_KEYS = knownKeys(`${CONTROLLED_LOAD}.singleRate`, [
   'dailySupplyCharge',
   'rates',
 ]);
-const KNOWN_FEED_IN_KEYS = new Set([
+const FEED_IN_KEYS = ['displayName', 'endDate', 'payerType', 'tariffUType'];
+const KNOWN_SINGLE_TARIFF_KEYS = knownKeys(`${FEED_IN}.singleTariff`, ['rates']);
+// The times are not shown: they only group steps, and the lowest rate is used (ADR-0019).
+const KNOWN_TIME_VARYING_KEYS = knownKeys(`${FEED_IN}.timeVaryingTariffs[]`, [
   'displayName',
-  'description',
-  'startDate',
-  'endDate',
-  'scheme',
-  'payerType',
-  'tariffUType',
-]);
-const KNOWN_SINGLE_TARIFF_KEYS = new Set(['period', 'rates']);
-// The time windows are not read: the lowest rate is used whenever it applies (ADR-0019).
-const KNOWN_TIME_VARYING_KEYS = new Set([
-  'type',
-  'displayName',
-  'period',
   'rates',
   'timeVariations',
 ]);
+const KNOWN_TIME_VARIATION_KEYS = knownKeys(`${FEED_IN}.timeVaryingTariffs[].timeVariations[]`, [
+  'days',
+  'startTime',
+  'endTime',
+]);
 // The block for the discount's own method is known; another method's block is not.
-const KNOWN_DISCOUNT_KEYS = [
-  'displayName',
-  'description',
-  'type',
-  'category',
-  'endDate',
-  'methodUType',
-];
-const KNOWN_PERCENT_DISCOUNT_KEYS = new Set(['rate']);
+const DISCOUNT_KEYS = ['displayName', 'description', 'type', 'category', 'endDate', 'methodUType'];
+const KNOWN_PERCENT_DISCOUNT_KEYS = knownKeys(`${DISCOUNT}.percentOfBill`, ['rate']);
 const COVERAGE_INTERVAL_MINUTES = 30;
-/** The end date the CDR uses for "no end". */
-const OPEN_END_DATE = '9999-12-31';
-
-function otherDetails(record: unknown, known: ReadonlySet<string>, level: string): string[] {
-  if (!isRecord(record)) return [];
-  return Object.keys(record)
-    .filter((key) => !known.has(key) && isPresent(record[key]))
-    .map((key) => `Other ${level} detail: ${key}`);
-}
 
 /** mm-dd -> day number in a leap year, so 02-29 is valid. */
 function dayOfYear(mmdd: string): number | null {
@@ -255,94 +225,54 @@ function parseCdrTime(value: unknown, isEnd: boolean): string | null {
   return `${m[1]}:${m[2]}`;
 }
 
-type TouMapResult =
-  | { ok: true; bands: TouBand[]; adjustments: string[]; notImported: string[] }
-  | { ok: false; kind: MapFailureKind; message: string };
+type TouMapResult = { ok: true; bands: TouBand[]; adjustments: string[] } | Failure;
+
+function bandLabel(entry: Rec, index: number): string {
+  return entryName(entry, (typeof entry.type === 'string' && entry.type) || `Band ${index + 1}`);
+}
 
 function mapTouBands(period: Rec): TouMapResult {
   const entries = period.timeOfUseRates;
   if (!Array.isArray(entries) || entries.length === 0 || !entries.every(isRecord)) {
-    return { ok: false, kind: 'unexpected', message: 'The response did not contain usage rates.' };
+    return fail('The response did not contain usage rates.');
   }
 
   const bands: TouBand[] = [];
   const adjustments = new Set<string>();
-  const notImported = new Set<string>();
 
   for (const [index, entry] of (entries as Rec[]).entries()) {
-    const label =
-      (typeof entry.displayName === 'string' && entry.displayName.trim()) ||
-      (typeof entry.type === 'string' && entry.type) ||
-      `Band ${index + 1}`;
+    const label = bandLabel(entry, index);
 
     const rates = entry.rates;
     if (!Array.isArray(rates) || rates.length === 0 || !rates.every(isRecord)) {
-      return {
-        ok: false,
-        kind: 'unexpected',
-        message: `The usage rate for "${label}" was missing.`,
-      };
+      return fail(`The usage rate for "${label}" was missing.`);
     }
+    // One price per band: periodReasons has already refused stepped rates.
     const rate = rates[0] as Rec;
-    if (rates.length > 1 || isPresent(rate.volume)) {
-      return {
-        ok: false,
-        kind: 'unsupported',
-        message: `The "${label}" rate has stepped usage rates, which are not imported. Check the retailer's plan documents.`,
-      };
-    }
     if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {
-      return {
-        ok: false,
-        kind: 'unexpected',
-        message: `The usage rate for "${label}" is not priced per kWh.`,
-      };
+      return fail(`The usage rate for "${label}" is not priced per kWh.`);
     }
     const unitPrice = parseAmount(rate.unitPrice);
     if (unitPrice === null) {
-      return {
-        ok: false,
-        kind: 'unexpected',
-        message: `The usage rate for "${label}" was missing or not a number.`,
-      };
+      return fail(`The usage rate for "${label}" was missing or not a number.`);
     }
     const rateCentsPerKwh = dollarsToInclusiveCents(FIELD_TOU_UNIT_PRICE, unitPrice);
 
     const windows = entry.timeOfUse;
     if (!Array.isArray(windows) || windows.length === 0 || !windows.every(isRecord)) {
-      return {
-        ok: false,
-        kind: 'unexpected',
-        message: `The "${label}" rate had no time windows.`,
-      };
+      return fail(`The "${label}" rate had no time windows.`);
     }
 
-    for (const detail of otherDetails(entry, KNOWN_TOU_RATE_KEYS, 'time-of-use rate'))
-      notImported.add(detail);
-    for (const detail of otherDetails(rate, KNOWN_RATE_KEYS, 'rate')) notImported.add(detail);
-
     for (const window of windows as Rec[]) {
-      for (const detail of otherDetails(window, KNOWN_TIME_WINDOW_KEYS, 'time window'))
-        notImported.add(detail);
-
       const rawDays = window.days;
       if (
         !Array.isArray(rawDays) ||
         rawDays.length === 0 ||
         !rawDays.every((d) => (TOU_DAYS as readonly string[]).includes(d) || d === PUBLIC_HOLIDAYS)
       ) {
-        return {
-          ok: false,
-          kind: 'unexpected',
-          message: `A time window for "${label}" had days Quokka does not understand.`,
-        };
+        return fail(`A time window for "${label}" had days Quokka does not understand.`);
       }
       const days = TOU_DAYS.filter((d) => rawDays.includes(d));
-      if (rawDays.includes(PUBLIC_HOLIDAYS)) {
-        notImported.add(
-          `Public holiday rates ("${label}" lists PUBLIC_HOLIDAYS; Quokka prices a public holiday as the day of the week it falls on)`,
-        );
-      }
       if (days.length === 0) continue; // a public-holiday-only window has no weekday to place
 
       // CDS 1.36.0 marks startTime and endTime required, so a missing one is a malformed
@@ -350,11 +280,7 @@ function mapTouBands(period: Rec): TouMapResult {
       const startTime = parseCdrTime(window.startTime, false);
       const endTime = parseCdrTime(window.endTime, true);
       if (startTime === null || endTime === null) {
-        return {
-          ok: false,
-          kind: 'unexpected',
-          message: `A time window for "${label}" had a start or end time Quokka could not read.`,
-        };
+        return fail(`A time window for "${label}" had a start or end time Quokka could not read.`);
       }
       // CDR publishes the last minute covered ('20:59'); Quokka stores exclusive ends (ADR-0001).
       // An end already on a grid mark is left alone, unless it equals the start: a retailer does
@@ -382,14 +308,8 @@ function mapTouBands(period: Rec): TouMapResult {
     }
   }
 
-  if (bands.length === 0) {
-    return {
-      ok: false,
-      kind: 'unexpected',
-      message: 'The response did not contain any usable time windows.',
-    };
-  }
-  return { ok: true, bands, adjustments: [...adjustments], notImported: [...notImported] };
+  if (bands.length === 0) return fail('The response did not contain any usable time windows.');
+  return { ok: true, bands, adjustments: [...adjustments] };
 }
 
 /** The one price per kWh in a list of rates, or why Quokka cannot use it. */
@@ -409,17 +329,6 @@ function parseSinglePrice(
   return { ok: true, unitPrice, rate };
 }
 
-function entryName(entry: unknown, fallback: string): string {
-  const name = isRecord(entry) ? entry.displayName : undefined;
-  return (typeof name === 'string' && name.trim()) || fallback;
-}
-
-/** A CDR list that is present but not a list becomes one unreadable entry, so it is flagged. */
-export function entryList(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value;
-  return isPresent(value) ? [null] : [];
-}
-
 /** These dates say how long a price is valid; they are not seasons, so nothing is refused. */
 function endDateNotes(entry: Rec, what: string): string[] {
   const { endDate } = entry;
@@ -433,7 +342,7 @@ interface ControlledLoadMapResult {
   /** The rate of each controlled load Quokka could use, in published order. */
   usedRatesCentsPerKwh: number[];
   notes: string[];
-  notImported: string[];
+  notImported: ImportFlag[];
 }
 
 const CL_ON_REGULAR_TARIFF = 'controlled load usage will be priced on the regular tariff';
@@ -448,11 +357,19 @@ export function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   const entries = entryList(value);
   const used: { name: string; rate: number; supply: number }[] = [];
   const notes = new Set<string>();
-  const notImported = new Set<string>();
+  const notImported: ImportFlag[] = [];
 
   for (const [index, entry] of entries.entries()) {
     const name = entryName(entry, `Controlled load ${index + 1}`);
-    const refuse = (reason: string) => notImported.add(`Controlled load "${name}" (${reason})`);
+    const refuse = (why: string) =>
+      notImported.push(
+        flag('controlled-load', {
+          what: 'Controlled load',
+          name,
+          details: controlledLoadPrices(entry),
+          why,
+        }),
+      );
 
     if (!isRecord(entry)) {
       refuse('could not be read');
@@ -486,7 +403,7 @@ export function mapControlledLoad(value: unknown): ControlledLoadMapResult {
       supply: dollarsToInclusiveCents(FIELD_CL_DAILY_SUPPLY_CHARGE, supply),
     });
     for (const note of endDateNotes(entry, `The controlled load price "${name}"`)) notes.add(note);
-    for (const detail of [
+    notImported.push(
       ...otherDetails(entry, KNOWN_CONTROLLED_LOAD_KEYS, 'controlled load'),
       ...otherDetails(
         singleRate,
@@ -494,9 +411,7 @@ export function mapControlledLoad(value: unknown): ControlledLoadMapResult {
         'controlled load single rate',
       ),
       ...otherDetails(price.rate, KNOWN_RATE_KEYS, 'controlled load rate'),
-    ]) {
-      notImported.add(detail);
-    }
+    );
   }
 
   if (used.length === 0) {
@@ -509,7 +424,7 @@ export function mapControlledLoad(value: unknown): ControlledLoadMapResult {
       supplyCentsPerDay: 0,
       usedRatesCentsPerKwh: [],
       notes: [note],
-      notImported: [...notImported],
+      notImported: uniqueFlags(notImported),
     };
   }
 
@@ -538,14 +453,16 @@ export function mapControlledLoad(value: unknown): ControlledLoadMapResult {
     supplyCentsPerDay: supply,
     usedRatesCentsPerKwh: used.map((u) => u.rate),
     notes: [...chosen, ...notes],
-    notImported: [...notImported],
+    notImported: uniqueFlags(notImported),
   };
 }
 
 interface FeedInMapResult {
   rateCentsPerKwh: number;
   notes: string[];
-  notImported: string[];
+  notImported: ImportFlag[];
+  /** The plan lists a feed-in tariff, but Quokka filled in none. */
+  leftAtZero: boolean;
 }
 
 /** One published feed-in price. `volume` is the cap on a step of a stepped tariff. */
@@ -568,12 +485,13 @@ interface FeedInPriceList {
 }
 
 type FeedInEntryResult =
-  { ok: true; lists: FeedInPriceList[]; otherDetails: string[] } | { ok: false; reason: string };
+  | { ok: true; lists: FeedInPriceList[]; otherDetails: ImportFlag[] }
+  | { ok: false; reason: string };
 
 function readFeedInRates(
   value: unknown,
   field: string,
-  other: string[],
+  other: ImportFlag[],
 ): { ok: true; rates: FeedInRate[] } | { ok: false; reason: string } {
   if (!Array.isArray(value) || value.length === 0 || !value.every(isRecord)) {
     return { ok: false, reason: 'the rate could not be read' };
@@ -610,8 +528,8 @@ function timeWindowsKey(window: Rec): string | null {
 function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
   const notRecognised: FeedInEntryResult = { ok: false, reason: 'rate structure not recognised' };
   const lists: FeedInPriceList[] = [];
-  const other: string[] = [];
-  const known = (block: string) => new Set([...KNOWN_FEED_IN_KEYS, block]);
+  const other: ImportFlag[] = [];
+  const known = (block: string) => knownKeys(FEED_IN, [...FEED_IN_KEYS, block]);
 
   if (entry.tariffUType === 'singleTariff') {
     const tariff = entry.singleTariff;
@@ -631,6 +549,11 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
       other.push(
         ...otherDetails(window, KNOWN_TIME_VARYING_KEYS, 'solar feed-in time-varying tariff'),
       );
+      for (const variation of entryList(window.timeVariations)) {
+        other.push(
+          ...otherDetails(variation, KNOWN_TIME_VARIATION_KEYS, 'solar feed-in time window'),
+        );
+      }
       const read = readFeedInRates(window.rates, FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, other);
       if (!read.ok) return read;
       const windowName = entryName(window, String(window.type ?? `window ${index + 1}`));
@@ -669,29 +592,33 @@ function hasUnpricedUnits(lists: FeedInPriceList[]): boolean {
 function mapFeedIn(value: unknown): FeedInMapResult {
   const entries = entryList(value);
   const retailer: { entry: Rec; name: string }[] = [];
-  const notImported = new Set<string>();
+  const notImported: ImportFlag[] = [];
+  const feedInFlag = (entry: unknown, name: string, why: string, what = 'Solar feed-in tariff') =>
+    notImported.push(flag('feed-in', { what, name, details: feedInPrices(entry), why }));
 
   for (const [index, entry] of entries.entries()) {
     const name = entryName(entry, `Feed-in ${index + 1}`);
     if (!isRecord(entry)) {
-      notImported.add(`Solar feed-in tariff "${name}" (could not be read)`);
+      feedInFlag(entry, name, 'could not be read');
     } else if (entry.payerType === 'RETAILER') {
       retailer.push({ entry, name });
     } else if (entry.payerType === 'GOVERNMENT') {
-      notImported.add(`Government solar feed-in tariff "${name}" (not added to the feed-in rate)`);
+      feedInFlag(entry, name, 'not added to the feed-in rate', 'Government solar feed-in tariff');
     } else {
-      notImported.add(`Solar feed-in tariff "${name}" (payer not recognised)`);
+      feedInFlag(entry, name, 'payer not recognised');
     }
   }
 
-  const none = (): FeedInMapResult => {
-    if (entries.length > 0) notImported.add('Solar feed-in tariff (feed-in rate left at 0)');
-    return { rateCentsPerKwh: 0, notes: [], notImported: [...notImported] };
-  };
+  const none = (): FeedInMapResult => ({
+    rateCentsPerKwh: 0,
+    notes: [],
+    notImported: uniqueFlags(notImported),
+    leftAtZero: entries.length > 0,
+  });
   if (retailer.length === 0) return none();
 
   const lists: FeedInPriceList[] = [];
-  const other: string[] = [];
+  const other: ImportFlag[] = [];
   let unreadable = false;
   for (const { entry, name } of retailer) {
     const read = readFeedInEntry(entry, name);
@@ -699,20 +626,24 @@ function mapFeedIn(value: unknown): FeedInMapResult {
       lists.push(...read.lists);
       other.push(...read.otherDetails);
     } else {
-      notImported.add(`Solar feed-in tariff "${name}" (${read.reason})`);
+      feedInFlag(entry, name, read.reason);
       unreadable = true;
     }
   }
   if (unreadable) return none();
   if (hasUnpricedUnits(lists)) {
     const names = lists.map((l) => `"${l.name}"`).join(', ');
-    notImported.add(
-      `Solar feed-in tariff ${names} (only capped rates, so the price above the cap is unknown)`,
+    notImported.push(
+      flag('feed-in', {
+        what: `Solar feed-in tariff ${names}`,
+        details: retailer.flatMap(({ entry }) => feedInPrices(entry)),
+        why: 'only capped rates, so the price above the cap is unknown',
+      }),
     );
     return none();
   }
 
-  for (const detail of other) notImported.add(detail);
+  notImported.push(...other);
   const rates = lists.flatMap((list) => list.rates.map((rate) => ({ ...rate, list })));
   const lowest = Math.min(...rates.map((r) => r.cents));
   const notes = new Set<string>();
@@ -730,7 +661,12 @@ function mapFeedIn(value: unknown): FeedInMapResult {
   for (const { entry, name } of retailer) {
     for (const note of endDateNotes(entry, `The feed-in rate "${name}"`)) notes.add(note);
   }
-  return { rateCentsPerKwh: lowest, notes: [...notes], notImported: [...notImported] };
+  return {
+    rateCentsPerKwh: lowest,
+    notes: [...notes],
+    notImported: uniqueFlags(notImported),
+    leftAtZero: false,
+  };
 }
 
 /** What each percentage method discounts. The Solar Credit is never included (ADR-0007). */
@@ -784,16 +720,32 @@ function unsupportedMethodReason(entry: Rec): string {
   return 'calculation method not recognised';
 }
 
-function conditionalDiscountNote(entry: Rec, name: string, percent: number): string {
+/** The condition and description a discount publishes, as sentences. */
+function discountDetails(entry: Rec): string[] {
   const condition = DISCOUNT_CONDITIONS.get(entry.category);
   const description = typeof entry.description === 'string' ? entry.description.trim() : '';
-  const details = [
+  return [
     ...(condition ? [`The condition is: ${condition}.`] : []),
     // The closing full stop keeps a description that lacks one from running into the next sentence.
     ...(description
       ? [`The plan says: "${description}"${/[.!?]$/.test(description) ? '' : '.'}`]
       : []),
   ];
+}
+
+/** Null when a guaranteed discount publishes nothing that could limit it. */
+function guaranteedDiscountNote(entry: Rec, name: string, percent: number): string | null {
+  const details = discountDetails(entry);
+  if (details.length === 0) return null;
+  return [
+    `The discount "${name}" (${percent}%) is published as guaranteed, so it counts in every total.`,
+    ...details,
+    'If it is limited or has a condition you will not meet, change or remove it.',
+  ].join(' ');
+}
+
+function conditionalDiscountNote(entry: Rec, name: string, percent: number): string {
+  const details = discountDetails(entry);
   if (details.length === 0) {
     details.push(
       "The plan does not say what the condition is. Check the retailer's plan documents.",
@@ -809,7 +761,7 @@ function conditionalDiscountNote(entry: Rec, name: string, percent: number): str
 interface DiscountMapResult {
   discounts: Discount[];
   notes: string[];
-  notImported: string[];
+  notImported: ImportFlag[];
 }
 
 /**
@@ -819,12 +771,13 @@ interface DiscountMapResult {
 function mapDiscounts(value: unknown): DiscountMapResult {
   const discounts: Discount[] = [];
   const notes = new Set<string>();
-  const refused: string[] = [];
-  const other = new Set<string>();
+  const refused: ImportFlag[] = [];
+  const other: ImportFlag[] = [];
 
   for (const [index, entry] of entryList(value).entries()) {
     const name = entryName(entry, `Discount ${index + 1}`);
-    const refuse = (reason: string) => refused.push(`Discount "${name}" (${reason})`);
+    const refuse = (why: string, amount = '') =>
+      refused.push(flag('discount', { what: 'Discount', name, details: [amount], why }));
 
     if (!isRecord(entry)) {
       refuse('could not be read');
@@ -835,14 +788,14 @@ function mapDiscounts(value: unknown): DiscountMapResult {
       refuse(unsupportedMethodReason(entry));
       continue;
     }
-    const kind = DISCOUNT_KIND_BY_TYPE.get(entry.type);
-    if (!kind) {
-      refuse('Quokka cannot tell whether it always applies');
-      continue;
-    }
     const method = String(entry.methodUType);
     const block = entry[method];
     const percent = isRecord(block) ? parsePercent(block.rate) : null;
+    const kind = DISCOUNT_KIND_BY_TYPE.get(entry.type);
+    if (!kind) {
+      refuse('Quokka cannot tell whether it always applies', percent === null ? '' : `${percent}%`);
+      continue;
+    }
     if (percent === null) {
       refuse('the rate could not be read');
       continue;
@@ -855,78 +808,266 @@ function mapDiscounts(value: unknown): DiscountMapResult {
       percent,
       components: [...components],
     });
-    if (kind === 'conditional') notes.add(conditionalDiscountNote(entry, name, percent));
+    const note =
+      kind === 'conditional'
+        ? conditionalDiscountNote(entry, name, percent)
+        : guaranteedDiscountNote(entry, name, percent);
+    if (note) notes.add(note);
     for (const note of endDateNotes(entry, `The discount "${name}"`)) notes.add(note);
-    for (const detail of [
-      ...otherDetails(entry, new Set([...KNOWN_DISCOUNT_KEYS, method]), 'discount'),
+    other.push(
+      ...otherDetails(entry, knownKeys(DISCOUNT, [...DISCOUNT_KEYS, method]), 'discount'),
       ...otherDetails(block, KNOWN_PERCENT_DISCOUNT_KEYS, 'discount rate'),
-    ]) {
-      other.add(detail);
-    }
+    );
   }
 
-  return { discounts, notes: [...notes], notImported: [...refused, ...other] };
+  return { discounts, notes: [...notes], notImported: [...refused, ...uniqueFlags(other)] };
+}
+
+const isTouModel = (model: unknown) => model === 'TIME_OF_USE' || model === 'TIME_OF_USE_CONT_LOAD';
+const isSingleModel = (model: unknown) =>
+  model === 'SINGLE_RATE' || model === 'SINGLE_RATE_CONT_LOAD';
+
+/** The names of the usage rate blocks in a period that are stepped. */
+function steppedRates(period: Rec): string[] {
+  const fallback = entryName(period, 'Usage');
+  let blocks: { name: string; block: unknown }[] = [];
+  if (period.rateBlockUType === 'singleRate') {
+    blocks = [{ name: entryName(period.singleRate, fallback), block: period.singleRate }];
+  } else if (period.rateBlockUType === 'timeOfUseRates') {
+    blocks = entryList(period.timeOfUseRates).map((entry, index) => ({
+      name: isRecord(entry) ? bandLabel(entry, index) : fallback,
+      block: entry,
+    }));
+  }
+  return blocks
+    .filter(({ block }) => {
+      const rates = isRecord(block) ? entryList(block.rates) : [];
+      return rates.length > 1 || rates.some((r) => isRecord(r) && isPresent(r.volume));
+    })
+    .map(({ name }) => name);
+}
+
+/** Why one usage tariff period cannot be imported. */
+function periodReasons(period: Rec): ImportFlag[] {
+  const reasons: ImportFlag[] = [];
+  const { rateBlockUType } = period;
+  if (rateBlockUType !== 'singleRate' && rateBlockUType !== 'timeOfUseRates') {
+    const structure = readableText(rateBlockUType);
+    reasons.push(
+      flag('tariff', {
+        what: 'Tariff period',
+        name: entryName(period, 'Usage'),
+        why: structure
+          ? `the rate structure "${structure}" is not supported`
+          : 'its rate structure could not be read',
+      }),
+    );
+  }
+  if (period.dailySupplyChargeType === 'BAND') {
+    reasons.push(
+      flag('banded-supply', {
+        what: 'Banded daily supply charge',
+        why: 'the supply charge changes with usage, and Quokka holds one charge per day',
+      }),
+    );
+  }
+  for (const name of steppedRates(period)) {
+    reasons.push(
+      flag('stepped', {
+        what: 'Usage rates',
+        name,
+        why: 'stepped rates: the price changes with the amount used, which Quokka cannot price',
+      }),
+    );
+  }
+  return reasons;
+}
+
+/**
+ * Every reason Quokka can name for not importing a plan, not only the first. The CDS allow a
+ * tariff period of its own for demand charges, so those are told apart from seasonal periods.
+ */
+function refusalReasons(contract: Rec, periods: readonly Rec[]): ImportFlag[] {
+  const reasons: ImportFlag[] = [];
+  const { pricingModel } = contract;
+  if (!isTouModel(pricingModel) && !isSingleModel(pricingModel)) {
+    reasons.push(
+      flag('tariff', {
+        what: 'Pricing model',
+        name: readableText(pricingModel),
+        why: 'this pricing model is not supported, for example flexible or quota pricing',
+      }),
+    );
+  }
+
+  const isDemand = (period: Rec) => period.rateBlockUType === 'demandCharges';
+  for (const period of periods.filter(isDemand)) {
+    reasons.push(
+      flag('demand', {
+        what: 'Demand tariff period',
+        name: entryName(period, 'Demand'),
+        why: 'Quokka cannot price demand charges',
+      }),
+    );
+  }
+
+  const usage = periods.filter((period) => !isDemand(period));
+  if (usage.length > 1) {
+    reasons.push(
+      flag('seasonal', {
+        what: usage.every(coversWholeYear) ? 'Several tariff periods' : 'Seasonal rates',
+        details: [usage.map((p) => `"${entryName(p, 'unnamed')}"`).join(' and ')],
+        why: 'the plan has more than one tariff period, and Quokka prices one set of rates all year',
+      }),
+    );
+  } else if (usage.length === 1 && !coversWholeYear(usage[0])) {
+    reasons.push(
+      flag('seasonal', {
+        what: 'Part-year rates',
+        name: entryName(usage[0], 'Usage'),
+        why: 'seasonal: they apply to part of the year only',
+      }),
+    );
+  }
+  return uniqueFlags([...reasons, ...usage.flatMap(periodReasons)]);
+}
+
+function singleRateFlags(singleRate: unknown): ImportFlag[] {
+  if (!isRecord(singleRate)) return [];
+  return [
+    ...otherDetails(singleRate, KNOWN_SINGLE_RATE_KEYS, 'single rate'),
+    ...uniqueFlags(
+      entryList(singleRate.rates).flatMap((r) => otherDetails(r, KNOWN_RATE_KEYS, 'rate')),
+    ),
+    ...generalUnitPriceFlags(singleRate.generalUnitPrice),
+  ];
+}
+
+function touRateFlags(value: unknown): ImportFlag[] {
+  const flags: ImportFlag[] = [];
+  for (const [index, entry] of entryList(value).entries()) {
+    if (!isRecord(entry)) continue; // mapTouBands rejects the response
+    flags.push(...otherDetails(entry, KNOWN_TOU_RATE_KEYS, 'time-of-use rate'));
+    for (const rate of entryList(entry.rates)) {
+      flags.push(...otherDetails(rate, KNOWN_RATE_KEYS, 'rate'));
+    }
+    for (const window of entryList(entry.timeOfUse)) {
+      flags.push(...otherDetails(window, KNOWN_TIME_WINDOW_KEYS, 'time window'));
+      if (isRecord(window) && Array.isArray(window.days) && window.days.includes(PUBLIC_HOLIDAYS)) {
+        flags.push(
+          flag('public-holiday', {
+            what: 'Public holiday rates',
+            name: bandLabel(entry, index),
+            why: 'the band lists PUBLIC_HOLIDAYS; Quokka prices a public holiday as the day of the week it falls on',
+          }),
+        );
+      }
+    }
+  }
+  return uniqueFlags(flags);
+}
+
+/** What one tariff period carries that Quokka cannot represent. */
+function periodFlags(period: Rec): ImportFlag[] {
+  const isSingle = period.rateBlockUType === 'singleRate';
+  const isTou = period.rateBlockUType === 'timeOfUseRates';
+  const known = isSingle
+    ? KNOWN_FLAT_PERIOD_KEYS
+    : isTou
+      ? KNOWN_TOU_PERIOD_KEYS
+      : KNOWN_PERIOD_KEYS;
+  const unusedBands =
+    period.dailySupplyChargeType !== 'BAND' && isPresent(period.bandedDailySupplyCharges);
+  return [
+    ...(unusedBands
+      ? [
+          flag('banded-supply', {
+            what: 'Banded daily supply charge',
+            why: 'only the single daily supply charge is used',
+          }),
+        ]
+      : []),
+    ...otherDetails(period, known, 'tariff period'),
+    ...demandFlags(period.demandCharges),
+    ...(isSingle ? singleRateFlags(period.singleRate) : []),
+    ...(isTou ? touRateFlags(period.timeOfUseRates) : []),
+  ];
+}
+
+/** What the plan and its contract carry that Quokka cannot represent. */
+function planFlags(data: Rec, contract: Rec): ImportFlag[] {
+  const dualFuel = isPresent(data.gasContract) || data.fuelType === 'DUAL';
+  return [
+    ...contractItemFlags(contract),
+    ...meteringFlags(data.meteringCharges),
+    ...termFlags(contract),
+    ...availabilityFlags(data, contract),
+    ...(dualFuel
+      ? [flag('availability', { what: 'Gas contract', why: 'this is a dual-fuel plan' })]
+      : []),
+    ...otherDetails(contract, KNOWN_CONTRACT_KEYS, 'contract'),
+    ...otherDetails(data, KNOWN_PLAN_KEYS, 'plan'),
+    // The links are not listed, but a field added beside them must not vanish.
+    ...otherDetails(
+      data.additionalInformation,
+      knownKeys('additionalInformation', []),
+      'additional information',
+    ),
+  ];
+}
+
+const CHECK_DOCUMENTS = "Check the retailer's plan documents.";
+
+function refuse(planName: string, reasons: ImportFlag[], notImported: ImportFlag[]): MapRefusal {
+  const message = `${reasons.map((r) => `${r.text}.`).join(' ')} ${CHECK_DOCUMENTS}`;
+  return { ok: false, kind: 'unsupported', message, planName, reasons, notImported };
 }
 
 export function mapPlanDetail(body: unknown): MapResult {
   const data = isRecord(body) ? body.data : undefined;
-  if (!isRecord(data)) {
-    return fail('unexpected', 'The response did not contain plan data.');
-  }
+  if (!isRecord(data)) return fail('The response did not contain plan data.');
 
-  const fuelType = data.fuelType;
-  if (fuelType === 'GAS') {
-    return fail('unsupported', 'This is a gas plan. Quokka compares electricity plans only.');
+  const planName = readableText(data.displayName);
+  if (data.fuelType === 'GAS') {
+    const gas = flag('tariff', {
+      what: 'Gas plan',
+      why: 'Quokka compares electricity plans only',
+    });
+    return refuse(planName, [gas], []);
   }
   const contract = data.electricityContract;
-  if (!isRecord(contract)) {
-    return fail('unexpected', 'The response did not contain an electricity contract.');
-  }
-
-  const pricingModel = typeof contract.pricingModel === 'string' ? contract.pricingModel : '';
+  if (!isRecord(contract)) return fail('The response did not contain an electricity contract.');
   const periods = Array.isArray(contract.tariffPeriod) ? contract.tariffPeriod : [];
   if (periods.length === 0 || !periods.every(isRecord)) {
-    return fail('unexpected', 'The response did not contain a usable tariff period.');
+    return fail('The response did not contain a usable tariff period.');
   }
-  if (periods.length > 1) {
-    return fail(
-      'unsupported',
-      "This plan has more than one tariff period (for example seasonal rates), which is not imported. Check the retailer's plan documents.",
-    );
+
+  const reasons = refusalReasons(contract, periods as Rec[]);
+  const controlledLoad = mapControlledLoad(contract.controlledLoad);
+  const feedIn = mapFeedIn(contract.solarFeedInTariff);
+  const discounts = mapDiscounts(contract.discounts);
+  const flagged = [
+    ...controlledLoad.notImported,
+    ...feedIn.notImported,
+    // A refused plan fills in no rate, so it does not say that one was left at 0.
+    ...(feedIn.leftAtZero && reasons.length === 0
+      ? [flag('feed-in', { what: 'Solar feed-in tariff', why: 'feed-in rate left at 0' })]
+      : []),
+    ...discounts.notImported,
+    ...planFlags(data, contract),
+  ];
+  if (reasons.length > 0) {
+    return refuse(planName, reasons, [
+      ...flagged,
+      ...uniqueFlags((periods as Rec[]).flatMap(periodFlags)),
+    ]);
   }
 
   const period = periods[0] as Rec;
-  if (!coversWholeYear(period)) {
-    return fail(
-      'unsupported',
-      "This plan's rates apply to part of the year only (seasonal), which is not imported. Check the retailer's plan documents.",
-    );
-  }
   const isTou = period.rateBlockUType === 'timeOfUseRates';
-  if (period.rateBlockUType !== 'singleRate' && !isTou) {
+  if (isTouModel(contract.pricingModel) !== isTou) {
     return fail(
-      'unsupported',
-      "This plan's rate structure is not supported (for example demand charges). Check the retailer's plan documents.",
-    );
-  }
-  const isTouModel = pricingModel === 'TIME_OF_USE' || pricingModel === 'TIME_OF_USE_CONT_LOAD';
-  const isSingleModel = pricingModel === 'SINGLE_RATE' || pricingModel === 'SINGLE_RATE_CONT_LOAD';
-  if (!isTouModel && !isSingleModel) {
-    return fail(
-      'unsupported',
-      "This plan's pricing model is not supported (for example flexible or quota pricing). Check the retailer's plan documents.",
-    );
-  }
-  if (isTouModel !== isTou) {
-    return fail(
-      'unexpected',
-      `This plan's pricing model (${pricingModel}) does not match its rate structure (${String(period.rateBlockUType)}), so Quokka cannot tell how it is priced. Check the retailer's plan documents.`,
-    );
-  }
-  if (period.dailySupplyChargeType === 'BAND') {
-    return fail(
-      'unsupported',
-      "This plan has a banded daily supply charge, which is not imported. Check the retailer's plan documents.",
+      `This plan's pricing model (${String(contract.pricingModel)}) does not match its rate structure (${String(period.rateBlockUType)}), so Quokka cannot tell how it is priced. ${CHECK_DOCUMENTS}`,
     );
   }
 
@@ -935,59 +1076,25 @@ export function mapPlanDetail(body: unknown): MapResult {
   let tou: Extract<TouMapResult, { ok: true }> | null = null;
   if (isTou) {
     const mapped = mapTouBands(period);
-    if (!mapped.ok) return fail(mapped.kind, mapped.message);
+    if (!mapped.ok) return mapped;
     tou = mapped;
   } else {
     const rates = isRecord(singleRate) && Array.isArray(singleRate.rates) ? singleRate.rates : [];
     if (rates.length === 0 || !rates.every(isRecord)) {
-      return fail('unexpected', 'The response did not contain a usage rate.');
+      return fail('The response did not contain a usage rate.');
     }
+    // One price: periodReasons has already refused stepped rates.
     const rate = rates[0] as Rec;
-    if (rates.length > 1 || isPresent(rate.volume)) {
-      return fail(
-        'unsupported',
-        "This plan has stepped usage rates, which are not imported. Check the retailer's plan documents.",
-      );
-    }
     if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {
-      return fail('unexpected', 'The usage rate is not priced per kWh.');
+      return fail('The usage rate is not priced per kWh.');
     }
     const unitPrice = parseAmount(rate.unitPrice);
-    if (unitPrice === null) {
-      return fail('unexpected', 'The usage rate was missing or not a number.');
-    }
+    if (unitPrice === null) return fail('The usage rate was missing or not a number.');
     flatUnitPrice = unitPrice;
   }
 
   const supplyCharge = parseAmount(period.dailySupplyCharge);
-  if (supplyCharge === null) {
-    return fail('unexpected', 'The daily supply charge was missing or not a number.');
-  }
-
-  const controlledLoad = mapControlledLoad(contract.controlledLoad);
-  const feedIn = mapFeedIn(contract.solarFeedInTariff);
-  const discounts = mapDiscounts(contract.discounts);
-  const notes = [...controlledLoad.notes, ...feedIn.notes, ...discounts.notes];
-  const notImported: string[] = [
-    ...controlledLoad.notImported,
-    ...feedIn.notImported,
-    ...discounts.notImported,
-  ];
-  for (const [key, label] of NOT_IMPORTED_CONTRACT_PARTS) {
-    if (isPresent(contract[key])) notImported.push(label);
-  }
-  if (isPresent(data.meteringCharges)) notImported.push('Metering charges');
-  if (isPresent(data.gasContract)) notImported.push('Gas contract (this is a dual-fuel plan)');
-  notImported.push(...otherDetails(contract, MAPPED_OR_DESCRIPTIVE_CONTRACT_KEYS, 'contract'));
-  notImported.push(...otherDetails(data, MAPPED_OR_DESCRIPTIVE_PLAN_KEYS, 'plan'));
-  notImported.push(
-    ...otherDetails(
-      period,
-      isTou ? KNOWN_TOU_PERIOD_KEYS : KNOWN_FLAT_PERIOD_KEYS,
-      'tariff period',
-    ),
-  );
-  if (isPresent(period.demandCharges)) notImported.push('Demand charges');
+  if (supplyCharge === null) return fail('The daily supply charge was missing or not a number.');
 
   const base = {
     id: typeof data.planId === 'string' ? data.planId : '',
@@ -1003,27 +1110,23 @@ export function mapPlanDetail(body: unknown): MapResult {
     feedInRateCentsPerKwh: feedIn.rateCentsPerKwh,
     discounts: discounts.discounts,
   };
-
-  if (tou) {
-    notImported.push(...tou.notImported);
-    const plan: TouPlan = { ...base, type: 'time_of_use', touBands: tou.bands };
-    return { ok: true, plan, notImported, adjustments: tou.adjustments, notes };
-  }
-
-  notImported.push(...otherDetails(singleRate, KNOWN_SINGLE_RATE_KEYS, 'single rate'));
-  const rate = (
-    isRecord(singleRate) && Array.isArray(singleRate.rates) ? singleRate.rates[0] : undefined
-  ) as Rec;
-  notImported.push(...otherDetails(rate, KNOWN_RATE_KEYS, 'rate'));
-  if (isPresent(isRecord(singleRate) ? singleRate.generalUnitPrice : undefined)) {
-    notImported.push('General unit price for usage above an included amount');
-  }
-  const plan: FlatPlan = {
-    ...base,
-    type: 'flat_rate',
-    usage: {
-      generalRateCentsPerKwh: dollarsToInclusiveCents(FIELD_SINGLE_RATE_UNIT_PRICE, flatUnitPrice),
-    },
+  const plan: TouPlan | FlatPlan = tou
+    ? { ...base, type: 'time_of_use', touBands: tou.bands }
+    : {
+        ...base,
+        type: 'flat_rate',
+        usage: {
+          generalRateCentsPerKwh: dollarsToInclusiveCents(
+            FIELD_SINGLE_RATE_UNIT_PRICE,
+            flatUnitPrice,
+          ),
+        },
+      };
+  return {
+    ok: true,
+    plan,
+    notImported: [...flagged, ...periodFlags(period)],
+    adjustments: tou ? tou.adjustments : [],
+    notes: [...controlledLoad.notes, ...feedIn.notes, ...discounts.notes],
   };
-  return { ok: true, plan, notImported, adjustments: [], notes };
 }
