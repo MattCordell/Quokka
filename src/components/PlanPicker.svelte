@@ -4,6 +4,7 @@
     latestOnly,
     loadPlanList,
     loadPlanVersions,
+    retryPlanVersions,
     type Distributor,
     type DistributorGroup,
     type PlanVersion,
@@ -34,6 +35,8 @@
   // Null while the details of the chosen name are loading, or when they are not needed.
   let versions = $state.raw<PlanVersion[] | null>(null);
   let loaded = $state(0);
+  // How many versions are being fetched again; 0 when no retry is running.
+  let retrying = $state(0);
   let planId = $state('');
 
   const listRequests = latestOnly();
@@ -54,6 +57,7 @@
     versionRequests.cancel();
     nameKey = '';
     versions = null;
+    retrying = 0;
     planId = '';
   }
 
@@ -77,6 +81,7 @@
   async function selectName() {
     versionRequests.cancel();
     versions = null;
+    retrying = 0;
     planId = '';
     if (list.status !== 'ready' || !selected || selected.planIds.length === 1) return;
 
@@ -89,6 +94,23 @@
       },
     });
     if (!signal.aborted) versions = found;
+  }
+
+  // The listed versions and the user's choice stay while the failed ones are fetched again.
+  async function retryFailed() {
+    if (list.status !== 'ready' || versions === null) return;
+    const signal = versionRequests.start();
+    loaded = 0;
+    retrying = versions.filter((v) => !v.loaded).length;
+    const found = await retryPlanVersions(list.brandPath, versions, {
+      signal,
+      onProgress: (done) => {
+        if (!signal.aborted) loaded = done;
+      },
+    });
+    if (signal.aborted) return;
+    versions = found;
+    retrying = 0;
   }
 
   function importPlan(event: SubmitEvent) {
@@ -159,7 +181,9 @@
         {#if selected && selected.planIds.length > 1}
           {versions === null
             ? `Loading versions: ${loaded} of ${selected.planIds.length}…`
-            : `${versions.length} versions listed below.`}
+            : retrying > 0
+              ? `Trying again: ${loaded} of ${retrying}…`
+              : `${versions.length} versions listed below.`}
         {/if}
       </p>
 
@@ -180,7 +204,7 @@
           {#if versions.some((v) => !v.loaded)}
             <p>
               Some details did not load.
-              <button type="button" onclick={selectName}>Try again</button>
+              <button type="button" onclick={retryFailed} disabled={retrying > 0}>Try again</button>
             </p>
           {/if}
         {/if}
