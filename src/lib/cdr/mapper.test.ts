@@ -877,7 +877,7 @@ describe('mapPlanDetail: controlled load', () => {
     const unreadable = cl('Pool', 'abc');
     expect(mapOk(withControlledLoad([timeOfUse, daily, unreadable])).notImported).toEqual([
       'Controlled load "Night": $0.1500 per kWh excl. GST, supply charge $0.0500 per day excl. GST (time-of-use rates)',
-      'Controlled load "Hot water": $0.2000 per DAYS excl. GST, supply charge $0.0500 per day excl. GST (not priced per kWh)',
+      'Controlled load "Hot water": $0.2000 per day excl. GST, supply charge $0.0500 per day excl. GST (not priced per kWh)',
       'Controlled load "Pool": amount could not be read (the rate could not be read)',
     ]);
   });
@@ -1555,7 +1555,7 @@ describe('the review flags of an imported plan', () => {
       AREA,
       'Meter types: Type 4 (Quokka does not know your meter type)',
       'Plan closes to new customers: 2027-06-30',
-      'Demand charge "Example summer demand": $0.1500 per KW excl. GST, charged per month, measured per day, 16:00 to 21:00 on MON TUE WED THU FRI (Quokka cannot price demand charges)',
+      'Demand charge "Example summer demand": $0.1500 per kW excl. GST, charged per month, measured per day, 16:00 to 21:00 on MON TUE WED THU FRI (Quokka cannot price demand charges)',
     ]);
   });
 
@@ -1651,6 +1651,52 @@ describe('the review flags of an imported plan', () => {
     expect(all).toContain('amount could not be read');
   });
 
+  it.each([
+    [undefined, 'per kWh'],
+    ['KWH', 'per kWh'],
+    ['KW', 'per kW'],
+    ['KVA', 'per kVA'],
+    ['KVAR', 'per kvar'],
+    ['KVARH', 'per kvarh'],
+    ['DAYS', 'per day'],
+    ['METER', 'per meter'],
+    ['MONTH', 'per month'],
+    ['NEW_UNIT', 'per NEW_UNIT'],
+    [{ a: 1 }, 'per unreadable unit'],
+  ])('writes the demand unit %o as "%s"', (measureUnit, expected) => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.tariffPeriod[0].demandCharges = [
+      { displayName: 'D', amount: '0.2', measureUnit },
+    ];
+    expect(mapOk(body).notImported).toEqual([
+      `Demand charge "D": $0.2 ${expected} excl. GST (Quokka cannot price demand charges)`,
+    ]);
+  });
+
+  it('says that a demand limit could not be read, instead of leaving it blank', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.tariffPeriod[0].demandCharges = [
+      { displayName: 'D', minDemand: { a: 1 }, maxDemand: ['x'] },
+    ];
+    expect(mapOk(body).notImported).toEqual([
+      'Demand charge "D": minimum demand could not be read, maximum demand could not be read (Quokka cannot price demand charges)',
+    ]);
+  });
+
+  it('says that a green power scheme could not be read, instead of leaving it blank', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.greenPowerCharges = [{ displayName: 'G', scheme: { a: 1 } }];
+    expect(mapOk(body).notImported).toEqual([
+      'Green power charge "G": scheme could not be read (not included in bills)',
+    ]);
+  });
+
+  it('flags an unknown key among the links, so a later CDS field does not vanish', () => {
+    const body = minimalSingleRate();
+    body.data.additionalInformation = { overviewUri: 'https://example.test', exitFee: '50' };
+    expect(mapOk(body).notImported).toEqual(['Other additional information detail: exitFee']);
+  });
+
   it('flags an unreadable item and an unreadable list instead of dropping them', () => {
     const body = minimalSingleRate();
     body.data.electricityContract.fees = ['junk'];
@@ -1700,6 +1746,45 @@ describe('the review flags of an imported plan', () => {
   });
 });
 
+describe('volume caps in published prices', () => {
+  const capped = (volume: unknown) => ({
+    scheme: 'OTHER',
+    payerType: 'GOVERNMENT',
+    displayName: 'Cap',
+    tariffUType: 'singleTariff',
+    singleTariff: { rates: [{ unitPrice: '0.1', measureUnit: 'KVARH', volume }] },
+  });
+
+  it('writes a feed-in cap in the unit of its rate', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.solarFeedInTariff = [capped(10)];
+    expect(mapOk(body).notImported.join('\n')).toContain('$0.1 per kvarh up to 10 kvarh');
+  });
+
+  it('says that a cap could not be read, instead of leaving it blank', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.solarFeedInTariff = [capped({ a: 1 })];
+    expect(mapOk(body).notImported.join('\n')).toContain(
+      '$0.1 per kvarh up to a volume that could not be read',
+    );
+  });
+
+  it('keeps a controlled load cap in kWh, as the CDS state', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.controlledLoad = [
+      {
+        displayName: 'Hot water',
+        rateBlockUType: 'singleRate',
+        singleRate: {
+          dailySupplyCharge: '0.0500',
+          rates: [{ unitPrice: '0.2', measureUnit: 'DAYS', volume: 10 }],
+        },
+      },
+    ];
+    expect(mapOk(body).notImported.join('\n')).toContain('$0.2 per day excl. GST up to 10 kWh');
+  });
+});
+
 describe('the review flags of a refused plan', () => {
   it('lists every reason, and the other flags, not only the first problem', () => {
     const result = mapRefused(readFixture('refused-stepped-banded.json'));
@@ -1730,7 +1815,7 @@ describe('the review flags of a refused plan', () => {
       'Demand tariff period "Demand" (Quokka cannot price demand charges)',
     ]);
     expect(result.notImported).toEqual([
-      'Demand charge "Summer peak": $0.2 per KWH excl. GST (Quokka cannot price demand charges)',
+      'Demand charge "Summer peak": $0.2 per kWh excl. GST (Quokka cannot price demand charges)',
     ]);
   });
 

@@ -75,13 +75,37 @@ function itemise(value: unknown, spec: ItemSpec): ImportFlag[] {
   return [...items, ...uniqueFlags(other)];
 }
 
-/** The usage prices in one published rate block, each with its volume cap. */
-function usagePrices(block: Rec, field: string): string[] {
+/** The CDS measure units, as they are usually written. */
+const UNIT_SYMBOLS: Readonly<Record<string, string>> = {
+  KWH: 'kWh',
+  KVA: 'kVA',
+  KVAR: 'kvar',
+  KVARH: 'kvarh',
+  KW: 'kW',
+  DAYS: 'day',
+  METER: 'meter',
+  MONTH: 'month',
+};
+
+/** A published measureUnit in words. The CDS assume KWH for a usage or demand price without one. */
+function unitName(value: unknown): string {
+  if (!isPresent(value)) return UNIT_SYMBOLS.KWH;
+  const text = readableText(value);
+  return UNIT_SYMBOLS[text] ?? (text || 'unreadable unit');
+}
+
+/**
+ * The usage prices in one published rate block, each with its volume cap. `capUnit` is the unit
+ * the CDS state for the cap. Where they state none, the cap is read in the rate's own unit.
+ */
+function usagePrices(block: Rec, field: string, capUnit?: string): string[] {
   return recordList(block.rates).map((rate) => {
-    const published = readableText(rate.measureUnit);
-    const unit = published === '' || published === 'KWH' ? 'kWh' : published;
+    const unit = unitName(rate.measureUnit);
     const price = priced(rate.unitPrice, `per ${unit}${gstWording(field)}`);
-    return isPresent(rate.volume) ? `${price} up to ${readableText(rate.volume)} kWh` : price;
+    if (!isPresent(rate.volume)) return price;
+    const volume = readableText(rate.volume);
+    const cap = volume ? `${volume} ${capUnit ?? unit}` : 'a volume that could not be read';
+    return `${price} up to ${cap}`;
   });
 }
 
@@ -103,7 +127,9 @@ export function controlledLoadPrices(entry: unknown): string[] {
   return blocks.flatMap(({ block, unit, supply }) => {
     if (!isRecord(block)) return [];
     const charge = priced(block.dailySupplyCharge, `per day${gstWording(supply)}`);
-    return [...usagePrices(block, unit), charge && `supply charge ${charge}`];
+    // The CDS give a controlled load cap in kWh, whatever unit the price is in.
+    const prices = usagePrices(block, unit, UNIT_SYMBOLS.KWH);
+    return [...prices, charge && `supply charge ${charge}`];
   });
 }
 
@@ -185,7 +211,9 @@ function greenPowerFlags(value: unknown): ImportFlag[] {
       name: (charge) => entryName(charge, ''),
       details: (charge) => [
         GREEN_CHARGE_TYPES[readableText(charge.type)] ?? enumName(charge.type),
-        isPresent(charge.scheme) ? `scheme ${readableText(charge.scheme)}` : '',
+        isPresent(charge.scheme)
+          ? `scheme ${readableText(charge.scheme) || 'could not be read'}`
+          : '',
         ...entryList(charge.tiers).map(greenTier),
         quoted(charge.description, 'description'),
       ],
@@ -304,6 +332,13 @@ function demandPeriod(value: unknown): string {
   return DEMAND_PERIODS[text] ?? enumName(text).toLowerCase();
 }
 
+/** The least or most demand a charge applies to, which the CDS give in kW. */
+function demandLimit(which: 'minimum' | 'maximum', value: unknown): string {
+  if (!isPresent(value)) return '';
+  const text = readableText(value);
+  return text ? `${which} ${text} kW` : `${which} demand could not be read`;
+}
+
 export function demandFlags(value: unknown): ImportFlag[] {
   return itemise(value, {
     category: 'demand',
@@ -325,7 +360,7 @@ export function demandFlags(value: unknown): ImportFlag[] {
     name: (charge) => entryName(charge, ''),
     details: (charge) => {
       const amount = dollars(charge.amount);
-      const unit = readableText(charge.measureUnit) || 'KWH';
+      const unit = unitName(charge.measureUnit);
       const times = [readableText(charge.startTime), readableText(charge.endTime)]
         .filter((t) => t !== '')
         .join(' to ');
@@ -340,8 +375,8 @@ export function demandFlags(value: unknown): ImportFlag[] {
           ? `measured per ${demandPeriod(charge.measurementPeriod)}`
           : '',
         [times, days].filter((t) => t !== '').join(' on '),
-        isPresent(charge.minDemand) ? `minimum ${readableText(charge.minDemand)} kW` : '',
-        isPresent(charge.maxDemand) ? `maximum ${readableText(charge.maxDemand)} kW` : '',
+        demandLimit('minimum', charge.minDemand),
+        demandLimit('maximum', charge.maxDemand),
         quoted(charge.description, 'description'),
       ];
     },

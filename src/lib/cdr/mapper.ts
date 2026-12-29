@@ -247,6 +247,7 @@ function mapTouBands(period: Rec): TouMapResult {
     if (!Array.isArray(rates) || rates.length === 0 || !rates.every(isRecord)) {
       return fail(`The usage rate for "${label}" was missing.`);
     }
+    // One price per band: periodReasons has already refused stepped rates.
     const rate = rates[0] as Rec;
     if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {
       return fail(`The usage rate for "${label}" is not priced per kWh.`);
@@ -1002,6 +1003,12 @@ function planFlags(data: Rec, contract: Rec): ImportFlag[] {
       : []),
     ...otherDetails(contract, KNOWN_CONTRACT_KEYS, 'contract'),
     ...otherDetails(data, KNOWN_PLAN_KEYS, 'plan'),
+    // The links are not listed, but a field added beside them must not vanish.
+    ...otherDetails(
+      data.additionalInformation,
+      knownKeys('additionalInformation', []),
+      'additional information',
+    ),
   ];
 }
 
@@ -1072,6 +1079,7 @@ export function mapPlanDetail(body: unknown): MapResult {
     if (rates.length === 0 || !rates.every(isRecord)) {
       return fail('The response did not contain a usage rate.');
     }
+    // One price: periodReasons has already refused stepped rates.
     const rate = rates[0] as Rec;
     if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {
       return fail('The usage rate is not priced per kWh.');

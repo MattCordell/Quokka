@@ -199,6 +199,8 @@
         if (result.kind === 'unsupported') {
           emeRefusal = result;
           emePickerLink = null;
+          // An older plan still waiting to replace the form would contradict the refusal.
+          emePending = null;
           return;
         }
         emeError = result.message;
@@ -223,8 +225,6 @@
     editingId = null;
     form = planToForm(imported.plan);
     emePending = null;
-    // A refusal shown since this plan arrived said the form was unchanged.
-    emeRefusal = null;
     emeReview = imported;
   }
 
