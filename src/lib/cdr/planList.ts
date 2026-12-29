@@ -14,7 +14,7 @@ import {
 import { DISTRIBUTORS, queenslandDistributors, type Distributor } from './distributors';
 import { MANUAL } from './index';
 import { mapControlledLoad, mapPlanDetail } from './mapper';
-import { entryList } from './values';
+import { entryList, readableText } from './values';
 
 export type { Distributor };
 
@@ -180,7 +180,7 @@ function hasDemandCharges(contract: Rec): boolean {
 function incentiveSummary(contract: Rec): string[] {
   const list = Array.isArray(contract.incentives) ? contract.incentives : [];
   if (list.length === 0) return [];
-  const names = list.map((i) => (isRecord(i) && String(i.displayName ?? '').trim()) || 'unnamed');
+  const names = list.map((i) => (isRecord(i) && readableText(i.displayName)) || 'unnamed');
   return [`${list.length === 1 ? 'incentive' : 'incentives'}: ${names.join(' and ')}`];
 }
 
