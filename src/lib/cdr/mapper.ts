@@ -817,11 +817,14 @@ function periodReasons(period: Rec): ImportFlag[] {
   const reasons: ImportFlag[] = [];
   const { rateBlockUType } = period;
   if (rateBlockUType !== 'singleRate' && rateBlockUType !== 'timeOfUseRates') {
+    const structure = readableText(rateBlockUType);
     reasons.push(
       flag('tariff', {
         what: 'Tariff period',
         name: entryName(period, 'Usage'),
-        why: `the rate structure "${readableText(rateBlockUType)}" is not supported`,
+        why: structure
+          ? `the rate structure "${structure}" is not supported`
+          : 'its rate structure could not be read',
       }),
     );
   }

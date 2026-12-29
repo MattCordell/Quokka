@@ -552,6 +552,7 @@
       <ImportReviewPanel
         heading={`Could not import ${planLabel(emeRefusal.planName)}`}
         summary="The form below is unchanged. You can still enter the plan manually."
+        planLabel={planLabel(emeRefusal.planName)}
         planUrl={emeRefusal.emeUrl}
         reasons={emeRefusal.reasons}
         flags={emeRefusal.notImported}
@@ -561,6 +562,7 @@
       <ImportReviewPanel
         heading={`Imported ${planLabel(emeReview.plan.name)}`}
         summary="The plan is in the form below. Rates are GST-inclusive. Review it, then choose Create plan to save it."
+        planLabel={planLabel(emeReview.plan.name)}
         planUrl={emeReview.emeUrl}
         notes={emeReview.notes}
         adjustments={emeReview.adjustments}

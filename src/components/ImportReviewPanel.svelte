@@ -10,6 +10,8 @@
   interface Props {
     heading: string;
     summary: string;
+    /** How the link names the plan, so two panels' links can be told apart. */
+    planLabel: string;
     /** The plan's page on Energy Made Easy. */
     planUrl: string;
     /** Why the plan was refused; none for an imported plan. */
@@ -29,6 +31,7 @@
   let {
     heading,
     summary,
+    planLabel,
     planUrl,
     reasons = [],
     notes = [],
@@ -47,7 +50,7 @@
   <p>{summary}</p>
   <p>
     <a href={planUrl} target="_blank" rel="noopener noreferrer">
-      Check this plan on Energy Made Easy (opens in a new tab)
+      Check {planLabel} on Energy Made Easy (opens in a new tab)
     </a>
   </p>
 

@@ -322,7 +322,7 @@ export function termFlags(contract: Rec): ImportFlag[] {
       flag('contract-term', {
         what: 'Benefit period',
         details: [quoted(benefitPeriod, 'description')],
-        why: 'the prices may change when it ends',
+        why: 'check how long these prices last',
       }),
     );
   }
@@ -388,7 +388,7 @@ export function availabilityFlags(data: Rec, contract: Rec): ImportFlag[] {
     flags.push(
       flag('availability', {
         what: 'Meter types',
-        details: [textList(contract.meterTypes).join(' and ') || 'could not be read'],
+        details: [textList(contract.meterTypes).join(', ') || 'could not be read'],
         why: 'Quokka does not know your meter type',
       }),
     );
@@ -397,7 +397,11 @@ export function availabilityFlags(data: Rec, contract: Rec): ImportFlag[] {
     flags.push(
       flag('availability', {
         what: 'Plan closes to new customers',
-        details: [readableText(effectiveTo) || 'date could not be read'],
+        // The day is what matters; a value that is not a date and time is shown as published.
+        details: [
+          readableText(effectiveTo).replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1') ||
+            'date could not be read',
+        ],
       }),
     );
   }

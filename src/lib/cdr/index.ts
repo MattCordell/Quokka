@@ -98,7 +98,7 @@ export async function importPlanFromEme(
   }
 
   const mapped = mapPlanDetail(detail.body);
-  const emeUrl = emePlanUrl(link.emeId);
+  const emeUrl = emePlanUrl(link.emeId, link.postcode);
   if (mapped.ok) return { ...mapped, emeUrl };
   const message = `${mapped.message} ${MANUAL}`;
   return mapped.kind === 'unsupported' ? { ...mapped, message, emeUrl } : { ...mapped, message };
