@@ -1202,6 +1202,13 @@ describe('mapPlanDetail: solar feed-in', () => {
       expect(feedInOf(morning, rest).rate).toBe(8);
     });
 
+    it('uses 0 when one tariff cannot be read, although another covers the week', () => {
+      expect(feedInOf(during(at()), during(at('4pm')))).toEqual({
+        rate: 0,
+        note: UNREADABLE_NOTE(`${PUBLISHED}; ${PUBLISHED}`),
+      });
+    });
+
     it('counts a single tariff as covering every hour', () => {
       for (const windows of [[at('16:00', '20:59')], []]) {
         expect(feedInOf(during(...windows), fit('Standard', '0.0900'))).toEqual({
