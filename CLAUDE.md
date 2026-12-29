@@ -78,6 +78,8 @@ periods, check whether an ADR already settles the question:
 - **0018** Phase 2a = on-demand single-plan import from the CDR API; imported plans are
   ordinary Plans, reviewed before save; browser calls the CDR API directly (no proxy, #69); CDR
   `planId` = EME link `id` + `@EME`
+- **0019** One Controlled Load category; supply charge per mapped register; a $0 rate prices that
+  usage on the regular tariff; import takes the lowest feed-in rate
 
 If implementation reveals an ADR should change, raise a new ADR or amend the existing one
 (status `Superseded`) — don't silently diverge.

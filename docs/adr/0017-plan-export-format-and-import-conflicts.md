@@ -25,13 +25,17 @@ Three questions needed an answer before implementation:
 **Export always writes a versioned envelope**, for a single plan and the whole library alike:
 
 ```json
-{ "kind": "quokka-plan-library", "schemaVersion": 1, "exportedAt": "<ISO 8601>", "plans": [...] }
+{ "kind": "quokka-plan-library", "schemaVersion": 2, "exportedAt": "<ISO 8601>", "plans": [...] }
 ```
 
 The envelope's `schemaVersion` is its **own constant**, independent of persistence's
 `SCHEMA_VERSION` ([ADR-0008](0008-usage-persistence.md)). Coupling them would invalidate every
 already-exported backup file the moment the storage envelope bumps for an unrelated reason (e.g.
 a usage-shape change) — the two evolve on different clocks.
+
+**Version 2** ([ADR-0019](0019-one-controlled-load.md)) has one controlled load rate and supply charge. Import accepts versions 1
+and 2. Old fields are migrated before validation, wherever they appear, including in a bare `Plan`
+or `Plan[]`, and the review says when two different values were reduced to one.
 
 **Import is more permissive than export.** It accepts the envelope above, a bare `Plan[]`, or a
 bare single `Plan` object — this is what lets `fixtures/plans/*.json` (single bare Plan objects
