@@ -25,7 +25,7 @@ export const PLAN_LIST_PAGE_SIZE = 1000;
 /** Used for a second reading of an incomplete list, so the page boundaries fall elsewhere. */
 export const PLAN_LIST_RETRY_PAGE_SIZE = 900;
 /** The largest list seen is 4 pages; a response asking for far more is not believed. */
-export const MAX_LIST_PAGES = 20;
+export const MAX_LIST_PLANS = 20_000;
 
 export type CdrErrorKind = 'network' | 'not-found' | 'http' | 'bad-body';
 
@@ -187,7 +187,10 @@ async function readAllPages(
 ): Promise<ListReading> {
   const first = await fetchListPage(brandPath, 1, pageSize, fetchFn, signal);
   if (!first.ok) return first;
-  if (first.totalPages > MAX_LIST_PAGES) return { ok: false, kind: 'too-many-pages' };
+  // The limit is in plans, so that both page sizes accept the same lists.
+  if (first.totalPages > Math.ceil(MAX_LIST_PLANS / pageSize)) {
+    return { ok: false, kind: 'too-many-pages' };
+  }
 
   const rest = await Promise.all(
     Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) =>
