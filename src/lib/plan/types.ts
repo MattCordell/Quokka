@@ -7,7 +7,7 @@ export const DISCOUNT_KINDS = ['guaranteed', 'conditional'] as const;
 export type DiscountKind = (typeof DISCOUNT_KINDS)[number];
 
 export const DISCOUNT_COMPONENTS = ['usage', 'supply'] as const;
-/** 'usage' = General + CL1 + CL2 usage; 'supply' = the daily supply charge.
+/** 'usage' = General + Controlled Load usage; 'supply' = the daily supply charge.
  *  The Solar Credit is never discountable (ADR-0007) and is deliberately not representable. */
 export type DiscountComponent = (typeof DISCOUNT_COMPONENTS)[number];
 export const DEFAULT_DISCOUNT_COMPONENTS: readonly DiscountComponent[] = ['usage', 'supply'];
@@ -23,13 +23,13 @@ export interface Discount {
 
 export interface SupplyCharges {
   generalCentsPerDay: number;
-  cl1CentsPerDay: number;
-  cl2CentsPerDay: number;
+  /** Charged once per controlled load circuit (ADR-0019). */
+  controlledLoadCentsPerDay: number;
 }
 
 export interface ControlledLoadRates {
-  cl1RateCentsPerKwh: number;
-  cl2RateCentsPerKwh: number;
+  /** 0 means the plan does not offer controlled load (ADR-0019). */
+  rateCentsPerKwh: number;
 }
 
 interface PlanBase {
@@ -192,16 +192,10 @@ export function validatePlanShape(value: unknown): PlanShapeResult {
         message: 'supply.generalCentsPerDay must be a finite number',
       });
     }
-    if (!isFiniteNumber(supply.cl1CentsPerDay)) {
+    if (!isFiniteNumber(supply.controlledLoadCentsPerDay)) {
       issues.push({
-        field: 'supply.cl1CentsPerDay',
-        message: 'supply.cl1CentsPerDay must be a finite number',
-      });
-    }
-    if (!isFiniteNumber(supply.cl2CentsPerDay)) {
-      issues.push({
-        field: 'supply.cl2CentsPerDay',
-        message: 'supply.cl2CentsPerDay must be a finite number',
+        field: 'supply.controlledLoadCentsPerDay',
+        message: 'supply.controlledLoadCentsPerDay must be a finite number',
       });
     }
   }
@@ -210,16 +204,10 @@ export function validatePlanShape(value: unknown): PlanShapeResult {
   if (!isRecord(controlledLoad)) {
     issues.push({ field: 'controlledLoad', message: 'controlledLoad must be an object' });
   } else {
-    if (!isFiniteNumber(controlledLoad.cl1RateCentsPerKwh)) {
+    if (!isFiniteNumber(controlledLoad.rateCentsPerKwh)) {
       issues.push({
-        field: 'controlledLoad.cl1RateCentsPerKwh',
-        message: 'controlledLoad.cl1RateCentsPerKwh must be a finite number',
-      });
-    }
-    if (!isFiniteNumber(controlledLoad.cl2RateCentsPerKwh)) {
-      issues.push({
-        field: 'controlledLoad.cl2RateCentsPerKwh',
-        message: 'controlledLoad.cl2RateCentsPerKwh must be a finite number',
+        field: 'controlledLoad.rateCentsPerKwh',
+        message: 'controlledLoad.rateCentsPerKwh must be a finite number',
       });
     }
   }

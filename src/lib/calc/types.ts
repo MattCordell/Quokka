@@ -19,6 +19,8 @@ export interface CategoryUsage {
   kwhByCategory: Record<UsageCategory, number>;
   /** Whether any register is mapped to this category, independent of its kWh (ADR-0002). */
   mappedCategories: Record<UsageCategory, boolean>;
+  /** Registers mapped to Controlled Load. Each is one circuit with its own supply charge (ADR-0019). */
+  controlledLoadCircuits: number;
   /** Any counted interval (non-Ignore register, in period) resolved to a non-'A' flag. */
   hasNonActualReads: boolean;
   nonActualDayCount: number;
@@ -62,7 +64,7 @@ export interface BillTotals {
 
 /**
  * The computed result for one Plan over one Period. Every field except the two totals in
- * `BillTotals` is full precision (ADR-0004). `cl1Applicable`/`cl2Applicable` distinguish "not
+ * `BillTotals` is full precision (ADR-0004). `controlledLoadApplicable` distinguishes "not
  * applicable" (no mapped register, ADR-0002) from a genuine $0 charge. `bands` is present only
  * for a TOU bill (undefined for flat-rate); when present, `generalUsageCents` equals the sum of
  * every band's `cents`. With `discountLines: []` (no discounts), `guaranteedTotalCents ===
@@ -76,10 +78,10 @@ export interface Bill extends BillTotals {
   supplyCents: number;
   generalUsageCents: number;
   bands?: BandCharge[];
-  cl1Applicable: boolean;
-  cl1Cents: number;
-  cl2Applicable: boolean;
-  cl2Cents: number;
+  controlledLoadApplicable: boolean;
+  controlledLoadCents: number;
+  /** Circuits the controlled load supply charge is billed for (ADR-0019). */
+  controlledLoadCircuits: number;
   solarCreditCents: number;
 
   discountLines: DiscountLine[];

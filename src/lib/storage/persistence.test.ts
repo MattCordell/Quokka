@@ -56,9 +56,9 @@ function plan(id: string): FlatPlan {
     name: 'Test Plan',
     retailer: 'Test Co',
     type: 'flat_rate',
-    supply: { generalCentsPerDay: 100, cl1CentsPerDay: 5, cl2CentsPerDay: 0 },
+    supply: { generalCentsPerDay: 100, controlledLoadCentsPerDay: 5 },
     usage: { generalRateCentsPerKwh: 30 },
-    controlledLoad: { cl1RateCentsPerKwh: 20, cl2RateCentsPerKwh: 0 },
+    controlledLoad: { rateCentsPerKwh: 20 },
     feedInRateCentsPerKwh: 5,
     discounts: [],
   };
@@ -70,7 +70,7 @@ function touPlan(id: string): TouPlan {
     name: 'Test TOU Plan',
     retailer: 'Test Co',
     type: 'time_of_use',
-    supply: { generalCentsPerDay: 110, cl1CentsPerDay: 5, cl2CentsPerDay: 0 },
+    supply: { generalCentsPerDay: 110, controlledLoadCentsPerDay: 5 },
     touBands: [
       {
         label: 'All week',
@@ -80,7 +80,7 @@ function touPlan(id: string): TouPlan {
         days: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'],
       },
     ],
-    controlledLoad: { cl1RateCentsPerKwh: 20, cl2RateCentsPerKwh: 0 },
+    controlledLoad: { rateCentsPerKwh: 20 },
     feedInRateCentsPerKwh: 5,
     discounts: [],
   };

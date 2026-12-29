@@ -4,6 +4,6 @@
   "registers": {
     "E1": "General",
     "B1": "Generation",
-    "E3": "CL1"
+    "E3": "ControlledLoad"
   }
 }

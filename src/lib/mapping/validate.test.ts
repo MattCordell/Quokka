@@ -27,7 +27,7 @@ describe('validateMapping', () => {
     ];
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', B1: 'Generation', E3: 'CL1' },
+      registers: { E1: 'General', B1: 'Generation', E3: 'ControlledLoad' },
     };
 
     expect(validateMapping(registers, mapping)).toEqual({ ok: true, issues: [] });

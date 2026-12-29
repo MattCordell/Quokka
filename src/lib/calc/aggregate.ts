@@ -22,7 +22,7 @@ function emptyRecord<T>(value: T): Record<UsageCategory, T> {
  * non-'A' flag — one flagged interval marks the whole day. Generation counts too: an estimated
  * export day distorts the solar credit the same way a General estimate distorts usage. Dedup is
  * cross-register (a `Set<string>` of `day.date`): the same calendar day can appear on more than
- * one mapped register (e.g. General + Generation + CL1), and must still count once.
+ * one mapped register (e.g. General + Generation + Controlled Load), and must still count once.
  *
  * `daysWithData` counts, **per category**, distinct in-period days present at all (any quality
  * flag) on that category's own mapped registers — a coverage count, not a quality count, kept
@@ -37,6 +37,9 @@ export function aggregateUsage(
 ): CategoryUsage {
   const kwhByCategory = emptyRecord(0);
   const mappedCategories = emptyRecord(false);
+  // By registerId, the key the Register Mapping uses: a NEM12 file may repeat a register's 200
+  // record (each parses as its own Register), and that is still one circuit.
+  const controlledLoadRegisterIds = new Set<string>();
   let hasNonActualReads = false;
   const nonActualDays = new Set<string>();
   const daysWithDataByCategory = Object.fromEntries(
@@ -48,6 +51,7 @@ export function aggregateUsage(
     if (!category || category === 'Ignore') continue;
 
     mappedCategories[category] = true;
+    if (category === 'ControlledLoad') controlledLoadRegisterIds.add(register.registerId);
 
     for (const day of register.days) {
       if (!dayInPeriod(day.date, period)) continue;
@@ -67,6 +71,7 @@ export function aggregateUsage(
   return {
     kwhByCategory,
     mappedCategories,
+    controlledLoadCircuits: controlledLoadRegisterIds.size,
     hasNonActualReads,
     nonActualDayCount: nonActualDays.size,
     daysWithData: Object.fromEntries(

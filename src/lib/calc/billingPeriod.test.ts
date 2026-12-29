@@ -163,11 +163,11 @@ describe('resolveAnnualPeriod (ADR-0006)', () => {
 
 function categoryUsage(overrides: Partial<CategoryUsage> = {}): CategoryUsage {
   return {
-    kwhByCategory: { General: 0, CL1: 0, CL2: 0, Generation: 0, Ignore: 0 },
-    mappedCategories: { General: true, CL1: true, CL2: true, Generation: true, Ignore: false },
+    kwhByCategory: { General: 0, ControlledLoad: 0, Generation: 0, Ignore: 0 },
+    mappedCategories: { General: true, ControlledLoad: true, Generation: true, Ignore: false },
     hasNonActualReads: false,
     nonActualDayCount: 0,
-    daysWithData: { General: 365, CL1: 365, CL2: 365, Generation: 365, Ignore: 0 },
+    daysWithData: { General: 365, ControlledLoad: 365, Generation: 365, Ignore: 0 },
     ...overrides,
   };
 }
@@ -177,8 +177,8 @@ describe('scaleCategoryUsage (ADR-0006)', () => {
     // General is gappy (2 of the 365 days), Generation is fully covered — a real scenario is a
     // solar register reading every day while a General meter has a swap-related gap.
     const agg = categoryUsage({
-      kwhByCategory: { General: 10, CL1: 0, CL2: 0, Generation: 20, Ignore: 0 },
-      daysWithData: { General: 2, CL1: 0, CL2: 0, Generation: 365, Ignore: 0 },
+      kwhByCategory: { General: 10, ControlledLoad: 0, Generation: 20, Ignore: 0 },
+      daysWithData: { General: 2, ControlledLoad: 0, Generation: 365, Ignore: 0 },
     });
 
     const scaled = scaleCategoryUsage(agg);
@@ -189,8 +189,8 @@ describe('scaleCategoryUsage (ADR-0006)', () => {
 
   it('does not scale a category whose coverage already meets or exceeds ANNUAL_DAYS', () => {
     const agg = categoryUsage({
-      kwhByCategory: { General: 100, CL1: 0, CL2: 0, Generation: 0, Ignore: 0 },
-      daysWithData: { General: 365, CL1: 0, CL2: 0, Generation: 0, Ignore: 0 },
+      kwhByCategory: { General: 100, ControlledLoad: 0, Generation: 0, Ignore: 0 },
+      daysWithData: { General: 365, ControlledLoad: 0, Generation: 0, Ignore: 0 },
     });
 
     expect(scaleCategoryUsage(agg).kwhByCategory.General).toBe(100);
@@ -198,8 +198,8 @@ describe('scaleCategoryUsage (ADR-0006)', () => {
 
   it('leaves a zero-coverage category at zero rather than dividing by zero', () => {
     const agg = categoryUsage({
-      kwhByCategory: { General: 0, CL1: 0, CL2: 0, Generation: 0, Ignore: 0 },
-      daysWithData: { General: 0, CL1: 0, CL2: 0, Generation: 0, Ignore: 0 },
+      kwhByCategory: { General: 0, ControlledLoad: 0, Generation: 0, Ignore: 0 },
+      daysWithData: { General: 0, ControlledLoad: 0, Generation: 0, Ignore: 0 },
     });
 
     const scaled = scaleCategoryUsage(agg);
@@ -210,11 +210,11 @@ describe('scaleCategoryUsage (ADR-0006)', () => {
 
   it('preserves mappedCategories, hasNonActualReads, nonActualDayCount and daysWithData unchanged', () => {
     const agg = categoryUsage({
-      kwhByCategory: { General: 10, CL1: 2, CL2: 0, Generation: 4, Ignore: 0 },
-      mappedCategories: { General: true, CL1: true, CL2: false, Generation: true, Ignore: false },
+      kwhByCategory: { General: 10, ControlledLoad: 2, Generation: 4, Ignore: 0 },
+      mappedCategories: { General: true, ControlledLoad: true, Generation: true, Ignore: false },
       hasNonActualReads: true,
       nonActualDayCount: 3,
-      daysWithData: { General: 2, CL1: 2, CL2: 0, Generation: 2, Ignore: 0 },
+      daysWithData: { General: 2, ControlledLoad: 2, Generation: 2, Ignore: 0 },
     });
 
     const scaled = scaleCategoryUsage(agg);
@@ -359,7 +359,7 @@ describe('golden-fixture extrapolation proof (ADR-0006)', () => {
   it('every mapped category shares the same 2-day coverage, so the category factor is uniform', () => {
     const agg = aggregateUsage(usage, mapping, period);
     expect(agg.daysWithData.General).toBe(2);
-    expect(agg.daysWithData.CL1).toBe(2);
+    expect(agg.daysWithData.ControlledLoad).toBe(2);
     expect(agg.daysWithData.Generation).toBe(2);
     expect(describeExtrapolation(agg)).toEqual({ factor: 182.5, sampledDays: 2 });
   });
@@ -414,14 +414,14 @@ describe('golden-fixture extrapolation proof (ADR-0006)', () => {
       // ranked comparison, rather than disclosed alongside a $0 TOU band as round 1 did.
       const peakKwh = 10 * 52 + 10 * 53; // 10 kWh/day peak on both the sampled Tue and Wed
       const offpeakKwh = 19 * 52 + 19 * 53; // 19 kWh/day off-peak on both
-      const cl1Kwh = 4 * 182.5; // CL1's own category coverage (2 days) is unaffected by the DOW model
+      const controlledLoadKwh = 4 * 182.5; // Controlled load's own category coverage (2 days) is unaffected by the DOW model
       const generationKwh = 8 * 182.5;
       const supplyCents = (110 + 5) * 365;
       const generalUsageCents = peakKwh * 50 + offpeakKwh * 25;
-      const cl1Cents = cl1Kwh * 20;
+      const controlledLoadCents = controlledLoadKwh * 20;
       const solarCreditCents = generationKwh * 5;
       const expectedTotal = Math.round(
-        supplyCents + generalUsageCents + cl1Cents - solarCreditCents,
+        supplyCents + generalUsageCents + controlledLoadCents - solarCreditCents,
       );
 
       expect(peakKwh).toBe(1050);

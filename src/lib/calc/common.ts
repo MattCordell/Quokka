@@ -29,9 +29,10 @@ export function resolveIntervalKwh(quality: string, value: number): number {
 }
 
 /**
- * Supply/CL1/CL2/solar pricing shared by every Plan type (they live on the common PlanBase
- * fields and don't depend on how General usage is priced). ADR-0002: a CLn charge (supply or
- * usage) counts only if a register is mapped to CLn.
+ * Supply/controlled load/solar pricing shared by every Plan type (they live on the common
+ * PlanBase fields and don't depend on how General usage is priced). ADR-0002: a controlled load
+ * charge (supply or usage) counts only if a register is mapped to Controlled Load. The supply
+ * charge is billed once per circuit (ADR-0019).
  */
 export function priceSupplyClSolar(
   plan: Plan,
@@ -39,27 +40,28 @@ export function priceSupplyClSolar(
   days: number,
 ): {
   supplyCents: number;
-  cl1Applicable: boolean;
-  cl1Cents: number;
-  cl2Applicable: boolean;
-  cl2Cents: number;
+  controlledLoadApplicable: boolean;
+  controlledLoadCents: number;
+  controlledLoadCircuits: number;
   solarCreditCents: number;
 } {
-  const cl1Applicable = agg.mappedCategories.CL1;
-  const cl2Applicable = agg.mappedCategories.CL2;
+  const controlledLoadApplicable = agg.mappedCategories.ControlledLoad;
+  const controlledLoadCircuits = controlledLoadApplicable ? agg.controlledLoadCircuits : 0;
 
   const supplyCents =
     plan.supply.generalCentsPerDay * days +
-    (cl1Applicable ? plan.supply.cl1CentsPerDay * days : 0) +
-    (cl2Applicable ? plan.supply.cl2CentsPerDay * days : 0);
+    plan.supply.controlledLoadCentsPerDay * days * controlledLoadCircuits;
 
-  const cl1Cents = cl1Applicable
-    ? agg.kwhByCategory.CL1 * plan.controlledLoad.cl1RateCentsPerKwh
-    : 0;
-  const cl2Cents = cl2Applicable
-    ? agg.kwhByCategory.CL2 * plan.controlledLoad.cl2RateCentsPerKwh
+  const controlledLoadCents = controlledLoadApplicable
+    ? agg.kwhByCategory.ControlledLoad * plan.controlledLoad.rateCentsPerKwh
     : 0;
   const solarCreditCents = agg.kwhByCategory.Generation * plan.feedInRateCentsPerKwh;
 
-  return { supplyCents, cl1Applicable, cl1Cents, cl2Applicable, cl2Cents, solarCreditCents };
+  return {
+    supplyCents,
+    controlledLoadApplicable,
+    controlledLoadCents,
+    controlledLoadCircuits,
+    solarCreditCents,
+  };
 }

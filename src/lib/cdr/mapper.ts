@@ -679,12 +679,10 @@ export function mapPlanDetail(body: unknown): MapResult {
     retailer: typeof data.brandName === 'string' ? data.brandName : '',
     supply: {
       generalCentsPerDay: dollarsToInclusiveCents(FIELD_DAILY_SUPPLY_CHARGE, supplyCharge),
-      cl1CentsPerDay: controlledLoad.supplyCentsPerDay,
-      cl2CentsPerDay: controlledLoad.supplyCentsPerDay,
+      controlledLoadCentsPerDay: controlledLoad.supplyCentsPerDay,
     },
     controlledLoad: {
-      cl1RateCentsPerKwh: controlledLoad.rateCentsPerKwh,
-      cl2RateCentsPerKwh: controlledLoad.rateCentsPerKwh,
+      rateCentsPerKwh: controlledLoad.rateCentsPerKwh,
     },
     feedInRateCentsPerKwh: feedIn.rateCentsPerKwh,
     discounts: [],

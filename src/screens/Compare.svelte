@@ -18,7 +18,7 @@
     expectedDaysByDow,
     ANNUAL_DAYS,
   } from '../lib/calc';
-  import { USAGE_CATEGORIES } from '../lib/mapping/types';
+  import { USAGE_CATEGORIES, categoryLabel } from '../lib/mapping/types';
   import { validateBandCoverage } from '../lib/plan/coverage';
   import type { FlatPlan, TouPlan, TouDay } from '../lib/plan/types';
   import { formatCents } from '../lib/format';
@@ -255,8 +255,7 @@
 
   let rankedRows = $derived(rankPlanBills(rows, rankBasis));
 
-  let cl1Applicable = $derived(periodAgg?.agg.mappedCategories.CL1 ?? false);
-  let cl2Applicable = $derived(periodAgg?.agg.mappedCategories.CL2 ?? false);
+  let controlledLoadApplicable = $derived(periodAgg?.agg.mappedCategories.ControlledLoad ?? false);
 
   // Suppressed under the same condition as the TOU rows above (missingDows non-empty): this
   // chart's absolute kWh comes from the same per-day-of-week-scaled generalWeek a TOU plan would
@@ -442,8 +441,8 @@
 
           {#each coverageGaps as gap (gap.category)}
             <p class="banner">
-              {gap.category}: {periodAgg.sampledDays - gap.daysWithData} of {periodAgg.sampledDays} days
-              in this period have no data —
+              {categoryLabel(gap.category)}: {periodAgg.sampledDays - gap.daysWithData} of {periodAgg.sampledDays}
+              days in this period have no data —
               {#if periodAgg.extrapolation}
                 the annual estimate projects from the remaining {gap.daysWithData} day{gap.daysWithData ===
                 1
@@ -470,18 +469,11 @@
             </p>
           {/if}
 
-          {#if !cl1Applicable}
+          {#if !controlledLoadApplicable}
             <p class="note">
-              CL1: not applicable (no controlled-load circuit). Any controlled-load rate on these
-              plans contributed $0 to every total, because no register is mapped to that circuit for
-              this property. Change this on the Usage data tab.
-            </p>
-          {/if}
-          {#if !cl2Applicable}
-            <p class="note">
-              CL2: not applicable (no controlled-load circuit). Any controlled-load rate on these
-              plans contributed $0 to every total, because no register is mapped to that circuit for
-              this property. Change this on the Usage data tab.
+              Controlled Load: not applicable (no controlled-load circuit). Any controlled-load rate
+              on these plans contributed $0 to every total, because no register is mapped to
+              Controlled Load for this property. Change this on the Usage data tab.
             </p>
           {/if}
 
@@ -537,13 +529,9 @@
                       </dd>
                     {/if}
 
-                    {#if cl1Applicable}
-                      <dt>CL1</dt>
-                      <dd>{formatCents(bill.cl1Cents)}</dd>
-                    {/if}
-                    {#if cl2Applicable}
-                      <dt>CL2</dt>
-                      <dd>{formatCents(bill.cl2Cents)}</dd>
+                    {#if controlledLoadApplicable}
+                      <dt>Controlled Load</dt>
+                      <dd>{formatCents(bill.controlledLoadCents)}</dd>
                     {/if}
 
                     <dt>Solar credit</dt>
