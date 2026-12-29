@@ -130,13 +130,13 @@ describe('loadPlanList', () => {
 describe('describeVersion', () => {
   it('gives the rate, supply charge and ID of a single-rate plan', () => {
     expect(labelOf(detailBody('single-rate-plan'))).toBe(
-      'Single rate 27.5 c/kWh, $1.10/day, no controlled load, on sale from 1 July 2025, ORI0000001MRE1',
+      'Single rate 27.5 c/kWh, $1.10/day, 5 c/kWh feed-in, no controlled load, on sale from 1 July 2025, ORI0000001MRE1',
     );
   });
 
   it('gives the controlled load rate, which alone may tell two plans apart', () => {
     expect(labelOf(detailBody('controlled-load-feed-in-plan'))).toBe(
-      'Single rate 27.5 c/kWh, $1.10/day, 1 controlled load at 19.8 c/kWh, on sale from 1 July 2025, ORI0000001MRE1',
+      'Single rate 27.5 c/kWh, $1.10/day, 6 c/kWh feed-in, 1 controlled load at 19.8 c/kWh plus 5.5 c/day, on sale from 1 July 2025, ORI0000001MRE1',
     );
   });
 
@@ -156,8 +156,43 @@ describe('describeVersion', () => {
     );
   });
 
-  it('names a time-of-use plan', () => {
-    expect(labelOf(detailBody('tou-plan'))).toMatch(/^Time of use, /);
+  it('gives each time-of-use rate', () => {
+    expect(labelOf(detailBody('tou-plan'))).toMatch(/^Time of use 22 \/ 33 \/ 44 c\/kWh, /);
+  });
+
+  it('counts a controlled load that is not a list, as the mapper does', () => {
+    const body = detailBody('single-rate-plan', (contract) => {
+      contract.controlledLoad = { displayName: 'Not a list' };
+    });
+    expect(labelOf(body)).toContain('1 controlled load (not imported)');
+  });
+
+  type Contract = Record<string, unknown>;
+  const first = (value: unknown) => (value as Contract[])[0];
+  const price = (value: unknown, unitPrice: string) => {
+    first((value as Contract).rates).unitPrice = unitPrice;
+  };
+
+  it.each<[string, string, (contract: Contract) => void]>([
+    [
+      'one time-of-use rate',
+      'tou-plan',
+      (c) => price(first(first(c.tariffPeriod).timeOfUseRates), '0.4100'),
+    ],
+    [
+      'the feed-in rate',
+      'controlled-load-feed-in-plan',
+      (c) => price(first(c.solarFeedInTariff).singleTariff, '0.0800'),
+    ],
+    [
+      'the controlled load daily charge',
+      'controlled-load-feed-in-plan',
+      (c) => {
+        (first(c.controlledLoad).singleRate as Contract).dailySupplyCharge = '0.0900';
+      },
+    ],
+  ])('tells apart plans that differ only in %s', (_what, name, change) => {
+    expect(labelOf(detailBody(name, change))).not.toBe(labelOf(detailBody(name)));
   });
 
   it('mentions demand charges', () => {
@@ -223,6 +258,7 @@ describe('loadPlanVersions', () => {
     const versions = await loadPlanVersions('origin', ids.slice(0, 2), { fetchFn });
     expect(versions.map((v) => v.planId)).toEqual(['ORI1@EME', 'ORI0@EME']);
     expect(versions[1].label).toContain('Details not loaded');
+    expect(versions.map((v) => v.loaded)).toEqual([true, false]);
   });
 
   it('starts no more requests once cancelled', async () => {

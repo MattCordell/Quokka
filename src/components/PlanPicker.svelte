@@ -154,10 +154,16 @@
       </label>
       <p class="note">Your electricity bill names your distributor.</p>
 
+      <!-- Always in the page, so a screen reader hears it change. -->
+      <p aria-live="polite">
+        {#if selected && selected.planIds.length > 1}
+          {versions === null
+            ? `Loading versions: ${loaded} of ${selected.planIds.length}…`
+            : `${versions.length} versions listed below.`}
+        {/if}
+      </p>
+
       {#if selected && selected.planIds.length > 1}
-        <p aria-live="polite">
-          {versions === null ? `Loading versions: ${loaded} of ${selected.planIds.length}…` : ''}
-        </p>
         {#if versions !== null}
           <fieldset>
             <legend>Which version of this plan?</legend>
@@ -171,6 +177,12 @@
           <p class="note">
             Prices include GST. Each version ends with its Energy Made Easy plan ID.
           </p>
+          {#if versions.some((v) => !v.loaded)}
+            <p>
+              Some details did not load.
+              <button type="button" onclick={selectName}>Try again</button>
+            </p>
+          {/if}
         {/if}
       {/if}
 

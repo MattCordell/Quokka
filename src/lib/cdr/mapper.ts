@@ -415,7 +415,7 @@ function entryName(entry: unknown, fallback: string): string {
 }
 
 /** A CDR list that is present but not a list becomes one unreadable entry, so it is flagged. */
-function entryList(value: unknown): unknown[] {
+export function entryList(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   return isPresent(value) ? [null] : [];
 }

@@ -12,7 +12,7 @@ import {
   type PlanDetailResult,
 } from './client';
 import { MANUAL } from './index';
-import { mapControlledLoad, mapPlanDetail } from './mapper';
+import { entryList, mapControlledLoad, mapPlanDetail } from './mapper';
 
 /** The two Queensland distributors, spelt as Energy Made Easy publishes them. */
 export const DISTRIBUTORS = ['Energex', 'Ergon'] as const;
@@ -36,6 +36,8 @@ export interface PlanVersion {
   /** CDR plan ID, `<id>@EME`. */
   planId: string;
   label: string;
+  /** False when the details did not load, so loading them again may help. */
+  loaded: boolean;
 }
 
 /** How many plan details are requested at once. */
@@ -156,15 +158,16 @@ const UNLOADED_REASON: Record<CdrErrorKind, string> = {
 const formatCents = (cents: number) => String(Number(cents.toFixed(2)));
 
 function controlledLoadSummary(contract: Rec): string {
-  const entries = contract.controlledLoad;
-  const count = Array.isArray(entries) ? entries.length : 0;
+  // The mapper's rule: something other than a list is one controlled load it cannot read.
+  const count = entryList(contract.controlledLoad).length;
   if (count === 0) return 'no controlled load';
   const loads = count === 1 ? '1 controlled load' : `${count} controlled loads`;
-  const rates = [...new Set(mapControlledLoad(entries).usedRatesCentsPerKwh)]
-    .sort((a, b) => a - b)
-    .map(formatCents);
+  const mapped = mapControlledLoad(contract.controlledLoad);
+  const rates = [...new Set(mapped.usedRatesCentsPerKwh)].sort((a, b) => a - b).map(formatCents);
   if (rates.length === 0) return `${loads} (not imported)`;
-  return `${loads} at ${rates.join(' and ')} c/kWh`;
+  const daily =
+    mapped.supplyCentsPerDay > 0 ? ` plus ${formatCents(mapped.supplyCentsPerDay)} c/day` : '';
+  return `${loads} at ${rates.join(' and ')} c/kWh${daily}`;
 }
 
 function hasDemandCharges(contract: Rec): boolean {
@@ -204,7 +207,8 @@ function onSaleFrom(value: unknown): string[] {
 export function describeVersion(planId: string, detail: PlanDetailResult): PlanVersion {
   const id = planId.endsWith(SUFFIX) ? planId.slice(0, -SUFFIX.length) : planId;
   if (!detail.ok) {
-    return { planId, label: `Details not loaded: ${UNLOADED_REASON[detail.kind]}. ${id}` };
+    const label = `Details not loaded: ${UNLOADED_REASON[detail.kind]}. ${id}`;
+    return { planId, label, loaded: false };
   }
   const mapped = mapPlanDetail(detail.body);
   const data = isRecord(detail.body.data) ? detail.body.data : {};
@@ -220,20 +224,29 @@ export function describeVersion(planId: string, detail: PlanDetailResult): PlanV
 
   if (!mapped.ok) {
     const label = `Cannot be imported: ${mapped.message} ${[...facts, id].join(', ')}`;
-    return { planId, label };
+    return { planId, label, loaded: true };
   }
 
   const { plan } = mapped;
-  const parts = [
+  const usage =
     plan.type === 'flat_rate'
-      ? `Single rate ${formatCents(plan.usage.generalRateCentsPerKwh)} c/kWh`
-      : 'Time of use',
+      ? `Single rate ${formatCents(plan.usage.generalRateCentsPerKwh)}`
+      : `Time of use ${[...new Set(plan.touBands.map((b) => b.rateCentsPerKwh))]
+          .sort((a, b) => a - b)
+          .map(formatCents)
+          .join(' / ')}`;
+  // Every price the import fills in appears here, so versions that differ in price read apart.
+  const parts = [
+    `${usage} c/kWh`,
     `$${(plan.supply.generalCentsPerDay / 100).toFixed(2)}/day`,
+    ...(plan.feedInRateCentsPerKwh > 0
+      ? [`${formatCents(plan.feedInRateCentsPerKwh)} c/kWh feed-in`]
+      : []),
     ...plan.discounts.map((d) => `${d.percent}% ${d.kind} discount`),
     ...facts,
     id,
   ];
-  return { planId, label: parts.join(', ') };
+  return { planId, label: parts.join(', '), loaded: true };
 }
 
 export interface LoadVersionsOptions {
@@ -253,25 +266,20 @@ export async function loadPlanVersions(
   planIds: readonly string[],
   { fetchFn, signal, onProgress }: LoadVersionsOptions = {},
 ): Promise<PlanVersion[]> {
-  const found: { version: PlanVersion; loaded: boolean }[] = [];
+  const found: PlanVersion[] = [];
   let next = 0;
 
   async function worker() {
     while (next < planIds.length && !signal?.aborted) {
       const planId = planIds[next++];
       const detail = await fetchPlanDetail(brandPath, planId, fetchFn, signal);
-      found.push({ version: describeVersion(planId, detail), loaded: detail.ok });
+      found.push(describeVersion(planId, detail));
       onProgress?.(found.length);
     }
   }
   await Promise.all(Array.from({ length: DETAIL_CONCURRENCY }, worker));
 
-  return found
-    .sort(
-      (a, b) =>
-        Number(b.loaded) - Number(a.loaded) || compareText(a.version.label, b.version.label),
-    )
-    .map((f) => f.version);
+  return found.sort((a, b) => Number(b.loaded) - Number(a.loaded) || compareText(a.label, b.label));
 }
 
 /**
