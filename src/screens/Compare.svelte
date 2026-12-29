@@ -760,7 +760,9 @@
   }
 
   .bill.cheapest {
-    border: 2px solid var(--color-accent);
+    /* The second pixel is a shadow, so the content lines up with the other cards. */
+    border-color: var(--color-accent);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
     background: var(--color-accent-soft);
   }
 
