@@ -29,7 +29,7 @@ Last confirmed: 2026-12-30
 - Priority: not used
 - Triage: `ready-for-agent`, added by the feature ticket template
 - Required on every open issue: at least one label
-- Other labels in the repo: `documentation` and `question` (on closed issues only)
+- Other labels used on issues: `documentation` and `question` (closed issues only)
 
 ## Board
 
@@ -43,8 +43,8 @@ Last confirmed: 2026-12-30
 
 ## Dependencies
 
-- Native `blockedBy` links used: yes, while the blocker is open
-- Prose idioms: `Blocked by #N`, `## Blocked by`
+- Native `blockedBy` links: none so far. From now on, add one while the blocker is open
+- Prose format: a `## Blocked by` heading, then a list such as `- #76`, or "None"
 
 ## Definition of ready
 
