@@ -97,7 +97,8 @@ single tariffs, or the time-varying ones that cover the same hours. Government t
   were reduced to one. A plan-file import does say so.
 - **A publishing slip can zero the rate.** A feed-in whose times leave even one minute uncovered
   imports as 0, although the retailer probably pays for it. The note names the minute and lists every
-  published rate, so the user can enter the right one.
+  published rate, so the user can enter the right one. An inclusive end off the half hour, such as
+  `17:44`, is not recognised as inclusive, so it leaves such a minute uncovered.
 - **The feed-in credit can be understated** for a household whose export mostly earns a higher step or
   time window.
 - This ADR replaces the CL1 and CL2 wording in ADR-0002, 0006, 0007, 0011, 0017 and 0018.
