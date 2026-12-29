@@ -1003,7 +1003,7 @@ function periodReasons(period: Rec): ImportFlag[] {
 }
 
 /**
- * Refuses a plan that names its distributors, none of them in Queensland (#101). The CDS say a
+ * Refuses a plan that names its distributors, none of them Energex or Ergon (#101). The CDS say a
  * plan with no geography is not limited by area, and one whose distributor cannot be read is
  * flagged, not refused.
  */
@@ -1179,8 +1179,8 @@ export function mapPlanDetail(body: unknown): MapResult {
     return fail('The response did not contain a usable tariff period.');
   }
 
-  // The area is the first reason: whatever else is wrong, an interstate plan is not one to copy in
-  // by hand. A malformed response has already kept its single error line (ADR-0018).
+  // The area is the first reason, because it applies whatever else is wrong with the plan. A
+  // malformed response has already kept its single error line (ADR-0018).
   const reasons = [...areaReasons(data.geography), ...refusalReasons(contract, periods as Rec[])];
   const controlledLoad = mapControlledLoad(contract.controlledLoad);
   const feedIn = mapFeedIn(contract.solarFeedInTariff);
