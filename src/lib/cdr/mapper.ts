@@ -535,8 +535,11 @@ interface FeedInRate {
 /** The rates of a single tariff, or of one time window of a time-varying tariff. */
 interface FeedInPriceList {
   name: string;
-  /** Lists with the same key are steps of one price: the same hours, or no hours at all. */
-  stepsKey: string;
+  /**
+   * Lists with the same key are steps of one price: all the single tariffs, or the time windows
+   * that cover the same hours. A window that does not say when it applies is its own key.
+   */
+  stepsKey: string | Rec;
   timeVarying: boolean;
   rates: FeedInRate[];
 }
@@ -569,16 +572,14 @@ function readFeedInRates(
   return { ok: true, rates };
 }
 
-/** When a time-varying window applies, in an order-independent form. */
-function timeWindowsKey(window: Rec, index: number): string {
+/** When a time-varying window applies, in an order-independent form, or null if it does not say. */
+function timeWindowsKey(window: Rec): string | null {
   const { timeVariations } = window;
-  // Required by the CDS. Without it, nothing says two windows are steps of each other.
-  if (!Array.isArray(timeVariations) || !timeVariations.every(isRecord)) return `window ${index}`;
-  return (timeVariations as Rec[])
-    .map((v) => {
-      const days = Array.isArray(v.days) ? [...v.days].sort().join(',') : '';
-      return `${days}@${String(v.startTime)}-${String(v.endTime)}`;
-    })
+  const saysWhen = (v: unknown) => isRecord(v) && Array.isArray(v.days) && v.days.length > 0;
+  if (!Array.isArray(timeVariations) || timeVariations.length === 0) return null;
+  if (!timeVariations.every(saysWhen)) return null;
+  return (timeVariations as (Rec & { days: unknown[] })[])
+    .map((v) => `${[...v.days].sort().join(',')}@${String(v.startTime)}-${String(v.endTime)}`)
     .sort()
     .join('|');
 }
@@ -612,7 +613,7 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
       const windowName = entryName(window, String(window.type ?? `window ${index + 1}`));
       lists.push({
         name: `${name} (${windowName})`,
-        stepsKey: timeWindowsKey(window, index),
+        stepsKey: timeWindowsKey(window) ?? window,
         timeVarying: true,
         rates: read.rates,
       });
@@ -629,7 +630,7 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
  * across tariffs: all the single tariffs, or the time-varying ones that cover the same hours.
  */
 function hasUnpricedUnits(lists: FeedInPriceList[]): boolean {
-  const steps = new Map<string, FeedInRate[]>();
+  const steps = new Map<string | Rec, FeedInRate[]>();
   for (const list of lists) {
     steps.set(list.stepsKey, [...(steps.get(list.stepsKey) ?? []), ...list.rates]);
   }
