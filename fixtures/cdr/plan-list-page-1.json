@@ -1,0 +1,147 @@
+{
+  "data": {
+    "plans": [
+      {
+        "planId": "ORI0000101MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000102MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000103MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000104MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Regional Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Ergon"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000105MRE1@VEC",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Victorian Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000106MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Business Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "BUSINESS",
+        "geography": {
+          "distributors": [
+            "Energex"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      },
+      {
+        "planId": "ORI0000107MRE1@EME",
+        "effectiveFrom": "2025-07-01T00:00:00.000Z",
+        "lastUpdated": "2025-07-01T00:00:00.000Z",
+        "displayName": "Example Interstate Saver",
+        "type": "MARKET",
+        "fuelType": "ELECTRICITY",
+        "brand": "example-retailer",
+        "brandName": "Example Retailer",
+        "customerType": "RESIDENTIAL",
+        "geography": {
+          "distributors": [
+            "Ausgrid"
+          ],
+          "includedPostcodes": [
+            "4000"
+          ]
+        }
+      }
+    ]
+  },
+  "links": {
+    "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans?page=1",
+    "next": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans?page=2"
+  },
+  "meta": {
+    "totalRecords": 11,
+    "totalPages": 2
+  }
+}

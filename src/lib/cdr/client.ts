@@ -1,6 +1,6 @@
 /**
- * Get Generic Plan Detail client (ADR-0018). Calls the AER's CDR gateway directly from the
- * browser; there is no proxy.
+ * Client for the CDR Get Generic Plans and Get Generic Plan Detail calls (ADR-0018). Calls the
+ * AER's CDR gateway directly from the browser; there is no proxy.
  *
  * The gateway's CORS preflight allows only `x-v`, `x-min-v`, `Cache-Control` and
  * `x-fapi-interaction-id` (plus browser-safelisted headers). Any other header, such as
@@ -14,36 +14,78 @@ export const CDR_HOST = 'https://cdr.energymadeeasy.gov.au/';
 /** Get Generic Plan Detail version. Checked against CDS 1.36.0 (v2 was retired 3 Mar 2025). */
 export const PLAN_DETAIL_VERSION = '3';
 
+/** Get Generic Plans version. Checked against CDS 1.36.0 (the only version). */
+export const PLAN_LIST_VERSION = '1';
+
 /** A request that has not finished by now is reported as a network failure. */
 export const REQUEST_TIMEOUT_MS = 20_000;
 
-/** The only headers this client may send. Tests assert on this exact set. */
-export const REQUEST_HEADERS: Readonly<Record<string, string>> = { 'x-v': PLAN_DETAIL_VERSION };
+/** The largest page the CDS allow. */
+export const PLAN_LIST_PAGE_SIZE = 1000;
+/** Used for a second reading of an incomplete list, so the page boundaries fall elsewhere. */
+export const PLAN_LIST_RETRY_PAGE_SIZE = 900;
+/** The largest list seen is 4 pages; a response asking for far more is not believed. */
+export const MAX_LIST_PAGES = 20;
 
-export type PlanDetailErrorKind = 'network' | 'not-found' | 'http' | 'bad-body';
+export type CdrErrorKind = 'network' | 'not-found' | 'http' | 'bad-body';
 
-export type PlanDetailResult =
-  | { ok: true; body: Record<string, unknown> }
-  | { ok: false; kind: PlanDetailErrorKind; status?: number };
+export type CdrFailure = { ok: false; kind: CdrErrorKind; status?: number };
+
+export type PlanDetailResult = { ok: true; body: Record<string, unknown> } | CdrFailure;
+
+export type PlanListResult =
+  | {
+      ok: true;
+      /** Each plan once, in the order first seen. Entries are not checked beyond `planId`. */
+      plans: Record<string, unknown>[];
+      /** How many plans the response counts but never delivered. */
+      missing: number;
+    }
+  | CdrFailure
+  | { ok: false; kind: 'too-many-pages' };
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
+
+const defaultFetch: FetchFn = (input, init) => fetch(input, init);
 
 export function planDetailUrl(brandPath: string, cdrPlanId: string): string {
   // cdrPlanId is already normalised to `...@EME`, so this is the only encode: `@` -> `%40`.
   return `${CDR_HOST}${brandPath}/cds-au/v1/energy/plans/${encodeURIComponent(cdrPlanId)}`;
 }
 
-export async function fetchPlanDetail(
-  brandPath: string,
-  cdrPlanId: string,
-  fetchFn: FetchFn = (input, init) => fetch(input, init),
+/**
+ * Every page URL is built here from a page number. `links.next` is never followed, so a response
+ * cannot send the app to another host.
+ */
+export function planListUrl(brandPath: string, page: number, pageSize: number): string {
+  const query = new URLSearchParams({
+    type: 'ALL',
+    fuelType: 'ELECTRICITY',
+    effective: 'CURRENT',
+    page: String(page),
+    'page-size': String(pageSize),
+  });
+  return `${CDR_HOST}${brandPath}/cds-au/v1/energy/plans?${query}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** One GET that returns a JSON object. `x-v` is the only header this client may send. */
+async function getJson(
+  url: string,
+  version: string,
+  fetchFn: FetchFn,
+  signal?: AbortSignal,
 ): Promise<PlanDetailResult> {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetchFn(planDetailUrl(brandPath, cdrPlanId), {
+    response = await fetchFn(url, {
       method: 'GET',
-      headers: { ...REQUEST_HEADERS },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: { 'x-v': version },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch {
     return { ok: false, kind: 'network' };
@@ -58,8 +100,115 @@ export async function fetchPlanDetail(
   } catch {
     return { ok: false, kind: 'bad-body', status: response.status };
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return { ok: false, kind: 'bad-body', status: response.status };
+  if (!isRecord(body)) return { ok: false, kind: 'bad-body', status: response.status };
+  return { ok: true, body };
+}
+
+export async function fetchPlanDetail(
+  brandPath: string,
+  cdrPlanId: string,
+  fetchFn: FetchFn = defaultFetch,
+  signal?: AbortSignal,
+): Promise<PlanDetailResult> {
+  return getJson(planDetailUrl(brandPath, cdrPlanId), PLAN_DETAIL_VERSION, fetchFn, signal);
+}
+
+type ListPage =
+  { ok: true; plans: unknown[]; totalRecords: number; totalPages: number } | CdrFailure;
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+async function fetchListPage(
+  brandPath: string,
+  page: number,
+  pageSize: number,
+  fetchFn: FetchFn,
+  signal?: AbortSignal,
+): Promise<ListPage> {
+  const url = planListUrl(brandPath, page, pageSize);
+  const result = await getJson(url, PLAN_LIST_VERSION, fetchFn, signal);
+  if (!result.ok) return result;
+
+  const { data, meta } = result.body;
+  const plans = isRecord(data) ? data.plans : undefined;
+  const { totalRecords, totalPages } = isRecord(meta) ? meta : {};
+  // An empty page of a list that counts plans is a broken reply, not an empty list.
+  if (
+    !Array.isArray(plans) ||
+    !isCount(totalRecords) ||
+    !isCount(totalPages) ||
+    (plans.length === 0 && totalRecords > 0)
+  ) {
+    return { ok: false, kind: 'bad-body' };
   }
-  return { ok: true, body: body as Record<string, unknown> };
+  return { ok: true, plans, totalRecords, totalPages };
+}
+
+type ListReading =
+  | { ok: true; plans: unknown[]; totalRecords: number }
+  | CdrFailure
+  | { ok: false; kind: 'too-many-pages' };
+
+/** Page 1, then the rest in parallel. Any failed page fails the whole reading. */
+async function readAllPages(
+  brandPath: string,
+  pageSize: number,
+  fetchFn: FetchFn,
+  signal?: AbortSignal,
+): Promise<ListReading> {
+  const first = await fetchListPage(brandPath, 1, pageSize, fetchFn, signal);
+  if (!first.ok) return first;
+  if (first.totalPages > MAX_LIST_PAGES) return { ok: false, kind: 'too-many-pages' };
+
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, i) =>
+      fetchListPage(brandPath, i + 2, pageSize, fetchFn, signal),
+    ),
+  );
+  const plans = [...first.plans];
+  for (const page of rest) {
+    if (!page.ok) return page;
+    plans.push(...page.plans);
+  }
+  return { ok: true, plans, totalRecords: first.totalRecords };
+}
+
+function addByPlanId(into: Map<string, Record<string, unknown>>, plans: unknown[]): void {
+  for (const plan of plans) {
+    if (isRecord(plan) && typeof plan.planId === 'string' && !into.has(plan.planId)) {
+      into.set(plan.planId, plan);
+    }
+  }
+}
+
+/**
+ * A retailer's whole current electricity plan list. The gateway orders plans by last update, so
+ * tied times can repeat one plan across a page boundary and leave another out (ADR-0018). When
+ * fewer distinct plans arrive than the response counts, the list is read once more with a
+ * different page size and the two readings are combined.
+ */
+export async function fetchPlanList(
+  brandPath: string,
+  fetchFn: FetchFn = defaultFetch,
+  signal?: AbortSignal,
+): Promise<PlanListResult> {
+  const plans = new Map<string, Record<string, unknown>>();
+
+  const first = await readAllPages(brandPath, PLAN_LIST_PAGE_SIZE, fetchFn, signal);
+  if (!first.ok) return first;
+  addByPlanId(plans, first.plans);
+
+  if (plans.size < first.totalRecords) {
+    const second = await readAllPages(brandPath, PLAN_LIST_RETRY_PAGE_SIZE, fetchFn, signal);
+    if (!second.ok) return second;
+    addByPlanId(plans, second.plans);
+  }
+
+  return {
+    ok: true,
+    plans: [...plans.values()],
+    missing: Math.max(0, first.totalRecords - plans.size),
+  };
 }
