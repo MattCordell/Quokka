@@ -522,6 +522,8 @@ interface FeedInRate {
 /** The rates of a single tariff, or of one time window of a time-varying tariff. */
 interface FeedInPriceList {
   name: string;
+  /** Lists with the same key are steps of one price: the same hours, or no hours at all. */
+  stepsKey: string;
   timeVarying: boolean;
   rates: FeedInRate[];
 }
@@ -554,6 +556,20 @@ function readFeedInRates(
   return { ok: true, rates };
 }
 
+/** When a time-varying window applies, in an order-independent form. */
+function timeWindowsKey(window: Rec, index: number): string {
+  const { timeVariations } = window;
+  // Required by the CDS. Without it, nothing says two windows are steps of each other.
+  if (!Array.isArray(timeVariations) || !timeVariations.every(isRecord)) return `window ${index}`;
+  return (timeVariations as Rec[])
+    .map((v) => {
+      const days = Array.isArray(v.days) ? [...v.days].sort().join(',') : '';
+      return `${days}@${String(v.startTime)}-${String(v.endTime)}`;
+    })
+    .sort()
+    .join('|');
+}
+
 function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
   const notRecognised: FeedInEntryResult = { ok: false, reason: 'rate structure not recognised' };
   const lists: FeedInPriceList[] = [];
@@ -567,7 +583,7 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
     other.push(...otherDetails(tariff, KNOWN_SINGLE_TARIFF_KEYS, 'solar feed-in single tariff'));
     const read = readFeedInRates(tariff.rates, FIELD_FEED_IN_UNIT_PRICE, other);
     if (!read.ok) return read;
-    lists.push({ name, timeVarying: false, rates: read.rates });
+    lists.push({ name, stepsKey: 'single', timeVarying: false, rates: read.rates });
   } else if (entry.tariffUType === 'timeVaryingTariffs') {
     const windows = entry.timeVaryingTariffs;
     if (!Array.isArray(windows) || windows.length === 0 || !windows.every(isRecord)) {
@@ -581,7 +597,12 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
       const read = readFeedInRates(window.rates, FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, other);
       if (!read.ok) return read;
       const windowName = entryName(window, String(window.type ?? `window ${index + 1}`));
-      lists.push({ name: `${name} (${windowName})`, timeVarying: true, rates: read.rates });
+      lists.push({
+        name: `${name} (${windowName})`,
+        stepsKey: timeWindowsKey(window, index),
+        timeVarying: true,
+        rates: read.rates,
+      });
     }
   } else {
     return notRecognised;
@@ -590,16 +611,16 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
 }
 
 /**
- * Units above a volume cap have no published price, so a price list whose every rate is capped
- * leaves the lowest rate unknown. The single tariffs are judged together, because a stepped
- * feed-in is published as one tariff per step; each time window is judged on its own.
+ * Units above a volume cap have no published price, so steps that are all capped leave the lowest
+ * rate unknown. A stepped feed-in is published as one tariff per step, so steps are gathered
+ * across tariffs: all the single tariffs, or the time-varying ones that cover the same hours.
  */
 function hasUnpricedUnits(lists: FeedInPriceList[]): boolean {
-  const allCapped = (rates: FeedInRate[]) => rates.every((r) => isPresent(r.volume));
-  const steps = lists.filter((l) => !l.timeVarying).flatMap((l) => l.rates);
-  return (
-    (steps.length > 0 && allCapped(steps)) || lists.some((l) => l.timeVarying && allCapped(l.rates))
-  );
+  const steps = new Map<string, FeedInRate[]>();
+  for (const list of lists) {
+    steps.set(list.stepsKey, [...(steps.get(list.stepsKey) ?? []), ...list.rates]);
+  }
+  return [...steps.values()].some((rates) => rates.every((r) => isPresent(r.volume)));
 }
 
 /**
