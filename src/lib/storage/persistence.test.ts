@@ -118,7 +118,7 @@ describe('persistence', () => {
     expect(listStoredNmis(storage).sort()).toEqual(['A', 'B']);
   });
 
-  it('clearAllUsage removes usage and mapping but leaves quokka:plans', () => {
+  it('clearAllUsage removes usage and mapping but leaves the plan library', () => {
     saveUsage(usage('A'), storage);
     saveMapping(mapping('A'), storage);
     savePlans([plan('plan-a')], storage);
@@ -141,11 +141,11 @@ describe('persistence', () => {
   });
 
   it('loadPlans returns [] for corrupt JSON or a bumped schemaVersion', () => {
-    storage.setItem('quokka:plans', '{not json');
+    storage.setItem('quokka:plans:v2', '{not json');
     expect(loadPlans(storage)).toEqual([]);
 
     storage.setItem(
-      'quokka:plans',
+      'quokka:plans:v2',
       JSON.stringify({ schemaVersion: 999, savedAt: 'x', data: [plan('plan-a')] }),
     );
     expect(loadPlans(storage)).toEqual([]);
@@ -154,7 +154,7 @@ describe('persistence', () => {
   it('drops a malformed plan (e.g. a non-numeric rate) instead of surfacing a NaN bill', () => {
     const malformed = { ...plan('plan-bad'), usage: { generalRateCentsPerKwh: 'oops' } };
     storage.setItem(
-      'quokka:plans',
+      'quokka:plans:v2',
       JSON.stringify({
         schemaVersion: SCHEMA_VERSION,
         savedAt: 'x',
@@ -177,7 +177,7 @@ describe('persistence', () => {
       touBands: [{ ...touPlan('x').touBands[0], rateCentsPerKwh: 'oops' }],
     };
     storage.setItem(
-      'quokka:plans',
+      'quokka:plans:v2',
       JSON.stringify({
         schemaVersion: SCHEMA_VERSION,
         savedAt: 'x',
@@ -211,7 +211,7 @@ describe('persistence', () => {
       discounts: [{ id: 'd1', label: '', kind: 'guaranteed', percent: 150, components: ['usage'] }],
     };
     storage.setItem(
-      'quokka:plans',
+      'quokka:plans:v2',
       JSON.stringify({
         schemaVersion: SCHEMA_VERSION,
         savedAt: 'x',
@@ -297,11 +297,34 @@ describe('persistence', () => {
 
     it('saves upgraded data as the current version', () => {
       saveV1('quokka:plans', [v1Plan('plan-a', 20, 0)]);
+      const before = storage.getItem('quokka:plans');
       savePlans(loadPlans(storage), storage);
+      expect(storage.getItem('quokka:plans')).toBe(before); // kept as a backup
 
-      const raw = JSON.parse(storage.getItem('quokka:plans') ?? '{}');
+      const raw = JSON.parse(storage.getItem('quokka:plans:v2') ?? '{}');
       expect(raw.schemaVersion).toBe(2);
       expect(raw.data).toEqual([plan('plan-a')]);
+    });
+  });
+
+  describe('a tab still running the previous version (ADR-0019)', () => {
+    const oldLibrary = JSON.stringify({ schemaVersion: 1, savedAt: 'x', data: [] });
+
+    it('cannot replace the upgraded plan library', () => {
+      savePlans([plan('plan-a')], storage);
+      storage.setItem('quokka:plans', oldLibrary); // what the old build writes to
+
+      expect(loadPlans(storage)).toEqual([plan('plan-a')]);
+    });
+
+    it('does not bring deleted plans back once version 2 exists', () => {
+      storage.setItem(
+        'quokka:plans',
+        JSON.stringify({ schemaVersion: 1, savedAt: 'x', data: [plan('plan-old')] }),
+      );
+      savePlans([], storage);
+
+      expect(loadPlans(storage)).toEqual([]);
     });
   });
 
@@ -311,7 +334,7 @@ describe('persistence', () => {
       touBands: [{ ...touPlan('x').touBands[0], endTime: '23:30' }], // misses the last 30 min of every day
     };
     storage.setItem(
-      'quokka:plans',
+      'quokka:plans:v2',
       JSON.stringify({
         schemaVersion: SCHEMA_VERSION,
         savedAt: 'x',
