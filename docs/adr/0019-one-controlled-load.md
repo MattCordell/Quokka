@@ -26,6 +26,22 @@ days and times have no rate.
 In a sample of 21 Energex plans with time-varying retailer feed-in, the 4 with uncovered hours also
 listed a 0 c rate, so no imported rate changes for them.
 
+## Amendment (2026-12-29): which feed-in steps share hours (#103)
+
+Steps of a time-varying feed-in are gathered when they **cover the same hours of the week**, however
+those hours are written. Matching the published text left a capped step alone when its partner wrote
+the same hours another way, and the import then filled in 0.
+
+- **The hours must match exactly.** A capped step inside a wider uncapped window is still alone.
+- **Inclusive ends are recognised only on the half hour,** as elsewhere. An end of `20:44` and an
+  end of `20:45` therefore differ, and steps that differ only in this are not gathered.
+- **Unreadable hours gather with nothing,** even when two steps write them the same way. A capped
+  step with unreadable hours therefore leaves the rate at 0, even beside a single tariff, and the
+  import gives the unread times as the reason. It does the same when the uncapped step of a
+  time-varying feed-in is the unread one.
+- **Public holidays are ignored,** as in the check for hours with no rate. A step for public
+  holidays only is gathered with other such steps at the same times of day.
+
 ## Context
 
 Quokka had two controlled load categories, CL1 and CL2, with two sets of plan fields and bill lines.
