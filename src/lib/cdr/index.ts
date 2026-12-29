@@ -4,7 +4,7 @@
  * stays available in every case (ADR-0018). Nothing here saves anything.
  */
 import type { Plan } from '../plan/types';
-import { lookupBrandPath } from './brandPaths';
+import { isKnownBrandPath, lookupBrandPath } from './brandPaths';
 import { fetchPlanDetail, type FetchFn } from './client';
 import { parsePlanLink } from './link';
 import { mapPlanDetail } from './mapper';
@@ -25,21 +25,26 @@ export type EmeImportResult =
 
 const MANUAL = 'You can still enter the plan manually below.';
 
+/**
+ * `chosenBrandPath` is the retailer the user picked after the prefix lookup failed; it replaces
+ * the lookup. It goes into the request URL, so only a brand path from the table is accepted.
+ */
 export async function importPlanFromEme(
   input: string,
   fetchFn?: FetchFn,
+  chosenBrandPath?: string,
 ): Promise<EmeImportResult> {
   const parsed = parsePlanLink(input);
   if (!parsed.ok)
     return { ok: false, kind: 'invalid-link', message: `${parsed.message} ${MANUAL}` };
   const { link } = parsed;
 
-  const brandPath = lookupBrandPath(link.prefix);
-  if (brandPath === null) {
+  const brandPath = chosenBrandPath ?? lookupBrandPath(link.prefix);
+  if (brandPath === null || !isKnownBrandPath(brandPath)) {
     return {
       ok: false,
       kind: 'unknown-retailer',
-      message: `Retailer not recognised (plan ID starts with ${link.prefix}). ${MANUAL}`,
+      message: `Retailer not recognised (plan ID starts with ${link.prefix}). Choose your retailer to try again. ${MANUAL}`,
     };
   }
 
@@ -52,12 +57,17 @@ export async function importPlanFromEme(
           kind: 'network',
           message: `Could not reach Energy Made Easy. Check your internet connection and try again. A blocked request looks the same. ${MANUAL}`,
         };
-      case 'not-found':
+      case 'not-found': {
+        // A wrong retailer also returns 404, so the API cannot say which mistake it was.
+        const hint = chosenBrandPath
+          ? ' It may also belong to a different retailer, so check your choice.'
+          : '';
         return {
           ok: false,
           kind: 'not-found',
-          message: `Energy Made Easy has no plan with ID ${link.emeId}. The plan may have been withdrawn, or the link may be wrong. ${MANUAL}`,
+          message: `Energy Made Easy has no plan with ID ${link.emeId}. The plan may have been withdrawn, or the link may be wrong.${hint} ${MANUAL}`,
         };
+      }
       case 'http':
         return {
           ok: false,
