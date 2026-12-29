@@ -53,6 +53,9 @@ The identifier the Consumer Data Right (CDR) energy API uses for a plan: the **E
 ### Brand Path
 The retailer segment of a CDR request URL, for example `origin` or `sumo-power`: `https://cdr.energymadeeasy.gov.au/<brand path>/cds-au/v1/energy/plans/<CDR Plan ID>`. It is not always the retailer's name. Quokka finds it from the first three characters of the plan ID (the plan ID prefix, `ORI` to `origin`) in a small committed lookup table; for an unknown prefix, the user picks the retailer from that table instead ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)).
 
+### Import Flag
+One feature of a CDR plan that Quokka cannot represent, such as a fee, a demand charge or an eligibility condition. It has a category and one line of wording: what it is, its published name, its amount if any, then why it was left out. The import review panel lists flags under "Can change your bill" or "Conditions to check". A plan that is refused also has flags that give the reasons. A flag is shown once, at import, and is not stored on the **Plan** ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)).
+
 ---
 
 ## Usage data

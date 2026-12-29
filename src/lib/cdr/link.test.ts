@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePlanLink } from './link';
+import { emePlanUrl, parsePlanLink } from './link';
 
 function ok(input: string) {
   const result = parsePlanLink(input);
@@ -66,5 +66,32 @@ describe('parsePlanLink', () => {
     'ORI1133160MRE2%',
   ])('rejects %j', (input) => {
     expect(parsePlanLink(input).ok).toBe(false);
+  });
+});
+
+describe('emePlanUrl', () => {
+  it.each([
+    ['https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1&postcode=4000', '4000'],
+    ['https://www.energymadeeasy.gov.au/plan?postcode=4122&id=ORI0000001MRE1#x', '4122'],
+    ['https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1&postcode=40000', undefined],
+    ['https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1&postcode=4000%26x', undefined],
+    ['https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1', undefined],
+    ['ORI0000001MRE1', undefined],
+  ])('keeps only a four-digit postcode (%s)', (input, postcode) => {
+    const parsed = parsePlanLink(input);
+    if (!parsed.ok) throw new Error(parsed.message);
+    expect(parsed.link.postcode).toBe(postcode);
+  });
+
+  it('adds the postcode to the plan page link', () => {
+    expect(emePlanUrl('ORI0000001MRE1', '4000')).toBe(
+      'https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1&postcode=4000',
+    );
+  });
+
+  it('points at the plan page on the fixed EME host', () => {
+    expect(emePlanUrl('ORI0000001MRE1')).toBe(
+      'https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1',
+    );
   });
 });

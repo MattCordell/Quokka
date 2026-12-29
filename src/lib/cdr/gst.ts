@@ -1,6 +1,6 @@
 /**
- * GST treatment of each CDR field the mapper reads (ADR-0018, PRD risk 8). Quokka stores every
- * rate GST-inclusive, but the Consumer Data Standards (CDS) are not uniform: most amounts are
+ * GST treatment of each CDR amount or rate the mapper reads (ADR-0018, PRD risk 8), including the
+ * ones it only shows in a flag (#81). Quokka stores every rate GST-inclusive, but the Consumer Data Standards (CDS) are not uniform: most amounts are
  * quoted exclusive of GST. One row per field, each citing the CDS version it was checked
  * against. Re-check this table whenever the CDS change. Do not infer a row from the PRD.
  *
@@ -41,6 +41,10 @@ export const FIELD_CL_UNIT_PRICE =
   'electricityContract.controlledLoad[].singleRate.rates[].unitPrice';
 export const FIELD_CL_DAILY_SUPPLY_CHARGE =
   'electricityContract.controlledLoad[].singleRate.dailySupplyCharge';
+export const FIELD_CL_TOU_UNIT_PRICE =
+  'electricityContract.controlledLoad[].timeOfUseRates[].rates[].unitPrice';
+export const FIELD_CL_TOU_DAILY_SUPPLY_CHARGE =
+  'electricityContract.controlledLoad[].timeOfUseRates[].dailySupplyCharge';
 export const FIELD_FEED_IN_UNIT_PRICE =
   'electricityContract.solarFeedInTariff[].singleTariff.rates[].unitPrice';
 export const FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE =
@@ -55,6 +59,21 @@ export const FIELD_DISCOUNT_THRESHOLD_RATE =
   'electricityContract.discounts[].percentOverThreshold.rate';
 export const FIELD_DISCOUNT_THRESHOLD_USAGE_AMOUNT =
   'electricityContract.discounts[].percentOverThreshold.usageAmount';
+
+export const FIELD_GENERAL_UNIT_PRICE =
+  'electricityContract.tariffPeriod[].singleRate.generalUnitPrice';
+export const FIELD_DEMAND_CHARGE_AMOUNT =
+  'electricityContract.tariffPeriod[].demandCharges[].amount';
+export const FIELD_FEE_AMOUNT = 'electricityContract.fees[].amount';
+export const FIELD_FEE_RATE = 'electricityContract.fees[].rate';
+export const FIELD_GREEN_TIER_AMOUNT = 'electricityContract.greenPowerCharges[].tiers[].amount';
+export const FIELD_GREEN_TIER_RATE = 'electricityContract.greenPowerCharges[].tiers[].rate';
+export const FIELD_GREEN_TIER_PERCENT =
+  'electricityContract.greenPowerCharges[].tiers[].percentGreen';
+export const FIELD_INTRINSIC_GREEN_PERCENT =
+  'electricityContract.intrinsicGreenPower.greenPercentage';
+export const FIELD_METERING_MINIMUM = 'meteringCharges[].minimumValue';
+export const FIELD_METERING_MAXIMUM = 'meteringCharges[].maximumValue';
 
 export const GST_MAPPING: readonly GstRow[] = [
   {
@@ -91,6 +110,20 @@ export const GST_MAPPING: readonly GstRow[] = [
     cdsVersion: CDS_VERSION,
     source:
       'EnergyPlanControlledLoadV2_singleRate.dailySupplyCharge: "The daily supply charge (exclusive of GST) for this controlled load tier."',
+  },
+  {
+    cdrField: FIELD_CL_TOU_UNIT_PRICE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanControlledLoadV2_timeOfUseRates.rates.unitPrice: "Unit price of usage per measure unit (exclusive of GST)." Shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_CL_TOU_DAILY_SUPPLY_CHARGE,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanControlledLoadV2_timeOfUseRates.dailySupplyCharge: "The daily supply charge (exclusive of GST) for this controlled load tier." Shown in a flag only (#81).',
   },
   {
     cdrField: FIELD_FEED_IN_UNIT_PRICE,
@@ -141,7 +174,84 @@ export const GST_MAPPING: readonly GstRow[] = [
     source:
       'EnergyPlanDiscounts_percentOverThreshold.usageAmount: "The usage amount threshold above which the discount applies." The CDS do not mention GST or give a unit. It appears only in the "not imported" text (#78).',
   },
+  {
+    cdrField: FIELD_GENERAL_UNIT_PRICE,
+    gstTreatment: 'inclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanTariffPeriodV2_singleRate.generalUnitPrice: "The block rate (unit price) for any usage above the included fixed usage, in dollars per kWh inclusive of GST." Shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_DEMAND_CHARGE_AMOUNT,
+    gstTreatment: 'exclusive',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanTariffPeriodV2_demandCharges.amount: "The charge amount per measure unit exclusive of GST." Shown in a flag only, as published (#81).',
+  },
+  {
+    cdrField: FIELD_FEE_AMOUNT,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanContract_fees.amount: "The fee amount." The CDS do not mention GST. Shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_FEE_RATE,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanContract_fees.rate: "The fee rate." A proportion, shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_GREEN_TIER_AMOUNT,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanGreenPowerCharge_tiers.amount: "The amount of the charge if the type implies the application of a fixed amount." The CDS do not mention GST. Shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_GREEN_TIER_RATE,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanGreenPowerCharge_tiers.rate: "The rate of the charge if the type implies the application of a rate." A proportion, shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_GREEN_TIER_PERCENT,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanGreenPowerCharge_tiers.percentGreen: "The upper percentage of green power used applicable for this tier." Not money (#81).',
+  },
+  {
+    cdrField: FIELD_INTRINSIC_GREEN_PERCENT,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanContract_intrinsicGreenPower.greenPercentage: "Percentage of green power intrinsically included in the plan." Not money (#81).',
+  },
+  {
+    cdrField: FIELD_METERING_MINIMUM,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDetail meteringCharges.minimumValue: "Minimum value of the charge if the charge is a range or the absolute value of the charge if no range is specified." The CDS do not mention GST. Shown in a flag only (#81).',
+  },
+  {
+    cdrField: FIELD_METERING_MAXIMUM,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDetail meteringCharges.maximumValue: "The upper limit of the charge if the charge could occur in a range." The CDS do not mention GST. Shown in a flag only (#81).',
+  },
 ];
+
+/** What to say about GST beside an amount shown as published: only what the CDS state. */
+export function gstWording(cdrField: string): string {
+  const row = GST_MAPPING.find((r) => r.cdrField === cdrField);
+  if (row?.gstTreatment === 'exclusive') return ' excl. GST';
+  return row?.gstTreatment === 'inclusive' ? ' incl. GST' : '';
+}
 
 /**
  * Converts a CDR dollar amount to GST-inclusive cents using the row for `cdrField`. Dollars to
