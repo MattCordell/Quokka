@@ -295,7 +295,7 @@ describe('aggregateWeek — daysByDow', () => {
       register({
         registerId: 'E3',
         nmiSuffix: 'E3',
-        days: [day({ date: '20250705' })], // Saturday, mapped CL1 not General
+        days: [day({ date: '20250705' })], // Saturday, mapped Controlled Load not General
       }),
     ]);
     const mapping: RegisterMapping = {
