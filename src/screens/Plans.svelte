@@ -19,9 +19,10 @@
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
-  import { importPlanFromEme } from '../lib/cdr';
+  import { importPlanFromEme, type BrandPathSource } from '../lib/cdr';
   import CoverageStrip from '../components/CoverageStrip.svelte';
   import RetailerPicker from '../components/RetailerPicker.svelte';
+  import PlanPicker from '../components/PlanPicker.svelte';
 
   interface FormState {
     type: 'flat_rate' | 'time_of_use';
@@ -172,11 +173,17 @@
     await runEmeImport(emePickerLink, brandPath);
   }
 
-  async function runEmeImport(link: string, brandPath?: string) {
+  async function importFromList(planId: string, brandPath: string) {
+    if (emeBusy) return;
+    emePickerLink = null;
+    await runEmeImport(planId, brandPath, 'plan-list');
+  }
+
+  async function runEmeImport(link: string, brandPath?: string, source?: BrandPathSource) {
     emeBusy = true;
     emeError = null;
     try {
-      const result = await importPlanFromEme(link, undefined, brandPath);
+      const result = await importPlanFromEme(link, undefined, brandPath, source);
       if (!result.ok) {
         emeError = result.message;
         if (result.kind === 'unknown-retailer') emePickerLink = link;
@@ -515,6 +522,8 @@
       Single-rate and time-of-use plans with the same rates all year. The plan opens in the form
       below for you to review. Nothing is saved until you create the plan.
     </p>
+
+    <PlanPicker busy={emeBusy} onchoose={importFromList} />
 
     <div aria-live="polite">
       {#if emeError}
