@@ -83,6 +83,17 @@ export function otherDetails(
     .map((key) => flag('other', { what: `Other ${level} detail`, details: [key] }));
 }
 
+/** "a", "a and b" or "a, b and c". */
+export function listInWords(items: readonly string[]): string {
+  if (items.length < 2) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** "Energex network", or "Energex and Ergon networks". */
+export function networkNames(names: readonly string[]): string {
+  return `${listInWords(names)} network${names.length > 1 ? 's' : ''}`;
+}
+
 /** Drops repeats, for flags raised once per band or window. */
 export function uniqueFlags(flags: readonly ImportFlag[]): ImportFlag[] {
   return [...new Map(flags.map((f) => [f.text, f])).values()];

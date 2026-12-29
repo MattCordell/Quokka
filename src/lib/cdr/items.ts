@@ -3,6 +3,7 @@
  * name, amount and frequency (#81). Amounts are shown as published, and GST is mentioned only
  * where the CDS state it (the GST mapping table).
  */
+import { namesOtherNetworksOnly } from './distributors';
 import { knownKeys } from './fields';
 import {
   dollars,
@@ -19,6 +20,7 @@ import {
   uniqueFlags,
   type FlagCategory,
   type ImportFlag,
+  networkNames,
 } from './flags';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
@@ -444,19 +446,22 @@ function postcodes(value: unknown, what: string): string {
 }
 
 function areaFlags(geography: unknown): ImportFlag[] {
-  if (!isPresent(geography)) return [];
+  // Nothing published, so nothing to flag. `{}` is flagged: the CDS require it to name a distributor.
+  if (!isRecord(geography) && !isPresent(geography)) return [];
   const area = isRecord(geography) ? geography : {};
-  const networks = textList(area.distributors).join(' and ');
+  const networks = textList(area.distributors);
+  const unnamed = isRecord(geography) ? 'distributor could not be read' : '';
   return [
     flag('availability', {
       what: 'Plan area',
       details: [
-        networks && `${networks} network`,
+        networks.length > 0 ? networkNames(networks) : unnamed,
         postcodes(area.includedPostcodes, 'only'),
         postcodes(area.excludedPostcodes, 'not'),
         isRecord(geography) ? '' : 'could not be read',
       ],
-      why: 'Quokka does not check your address',
+      // A plan refused for its area has just said why, so no address note sits beside it.
+      why: namesOtherNetworksOnly(area.distributors) ? '' : 'Quokka does not check your address',
     }),
     ...otherDetails(
       geography,
