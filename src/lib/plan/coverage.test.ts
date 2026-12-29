@@ -5,6 +5,7 @@ import {
   formatTime,
   isInclusiveEnd,
   normalizeInclusiveEnd,
+  normalizeInclusiveWindow,
   parseTime,
   slotInBand,
   validateBandCoverage,
@@ -77,6 +78,48 @@ describe('normalizeInclusiveEnd (ADR-0001 editor-UX transform)', () => {
 
   it('rounds the last inclusive minute of the day to the "24:00" sentinel', () => {
     expect(normalizeInclusiveEnd('23:59', 30)).toBe('24:00');
+  });
+});
+
+describe('normalizeInclusiveWindow', () => {
+  it.each([
+    ['21:00', '20:59'],
+    ['20:30', '20:29'],
+  ])('turns %s-%s, an end one minute before the start, into all day', (start, end) => {
+    expect(normalizeInclusiveWindow(start, end)).toEqual({
+      startTime: '00:00',
+      endTime: '24:00',
+      fullDay: true,
+    });
+  });
+
+  it.each([
+    ['00:00', '23:59', '24:00'],
+    ['16:00', '20:59', '21:00'],
+    ['22:00', '06:59', '07:00'],
+  ])('changes only the end of %s-%s', (start, end, storedEnd) => {
+    expect(normalizeInclusiveWindow(start, end)).toEqual({
+      startTime: start,
+      endTime: storedEnd,
+      fullDay: false,
+    });
+  });
+
+  it.each([
+    ['21:00', '21:00'],
+    ['21:00', '20:45'],
+    ['07:00', '21:00'],
+  ])('leaves %s-%s, which has no inclusive end, unchanged', (start, end) => {
+    expect(normalizeInclusiveWindow(start, end)).toEqual({
+      startTime: start,
+      endTime: end,
+      fullDay: false,
+    });
+  });
+
+  it('follows the interval length', () => {
+    expect(normalizeInclusiveWindow('20:15', '20:14', 15).fullDay).toBe(true);
+    expect(normalizeInclusiveWindow('20:15', '20:14', 30).fullDay).toBe(false);
   });
 });
 

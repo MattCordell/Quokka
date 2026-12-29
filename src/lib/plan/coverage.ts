@@ -48,6 +48,25 @@ export function normalizeInclusiveEnd(inclusiveHHMM: string, intervalMinutes = 3
   return formatTime(exclusiveMinute);
 }
 
+export const FULL_DAY = { startTime: '00:00', endTime: '24:00' } as const;
+
+/**
+ * The stored form of a window written with an inclusive end. An end one minute before the start
+ * ("21:00"-"20:59") means all day. Changing only the end would give "21:00"-"21:00", which
+ * `slotInBand` reads as covering nothing, so the start changes too (ADR-0001). A window whose
+ * end is not inclusive is returned as it is.
+ */
+export function normalizeInclusiveWindow(
+  startTime: string,
+  endTime: string,
+  intervalMinutes = 30,
+): { startTime: string; endTime: string; fullDay: boolean } {
+  if (!isInclusiveEnd(endTime, intervalMinutes)) return { startTime, endTime, fullDay: false };
+  const exclusiveEnd = normalizeInclusiveEnd(endTime, intervalMinutes);
+  if (parseTime(exclusiveEnd) === parseTime(startTime)) return { ...FULL_DAY, fullDay: true };
+  return { startTime, endTime: exclusiveEnd, fullDay: false };
+}
+
 /**
  * Whether the slot starting at `slotMinute` falls in the band's half-open [start,end),
  * wrapping midnight if start > end (ADR-0001). Shared by coverage validation here and by
