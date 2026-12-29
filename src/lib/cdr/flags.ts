@@ -106,13 +106,23 @@ export function priced(value: unknown, per: string): string {
   return parseAmount(value) === null ? dollars(value) : `${dollars(value)} ${per}`;
 }
 
-/** A CDS RateString is a fraction ("0.10" is 10%). Above 1 it is not one, so it is quoted. */
-export function percentage(value: unknown): string {
+/** A CDS RateString is a fraction ("0.10" is 10%). One that cannot be a percentage is quoted. */
+function asPercent(value: unknown, isPlausible: (rate: number) => boolean): string {
   if (!isPresent(value)) return '';
   const rate = parseAmount(value);
   if (rate === null) return 'rate could not be read';
-  if (rate > 1) return `rate published as "${readableText(value)}"`;
+  if (!isPlausible(rate)) return `rate published as "${readableText(value)}"`;
   return `${Number((rate * 100).toPrecision(12))}%`;
+}
+
+/** How much of something is included, so 1 means all of it. */
+export function share(value: unknown): string {
+  return asPercent(value, (rate) => rate <= 1);
+}
+
+/** The rate of a charge. 1 more likely means 1% than the whole, as with discounts (#78). */
+export function chargeRate(value: unknown): string {
+  return asPercent(value, (rate) => rate < 1);
 }
 
 const WORDS: Readonly<Record<string, string>> = {
