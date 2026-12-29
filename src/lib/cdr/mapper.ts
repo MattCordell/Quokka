@@ -781,7 +781,10 @@ function conditionalDiscountNote(entry: Rec, name: string, percent: number): str
   const description = typeof entry.description === 'string' ? entry.description.trim() : '';
   const details = [
     ...(condition ? [`The condition is: ${condition}.`] : []),
-    ...(description ? [`The plan says: "${description}"`] : []),
+    // The closing full stop keeps a description that lacks one from running into the next sentence.
+    ...(description
+      ? [`The plan says: "${description}"${/[.!?]$/.test(description) ? '' : '.'}`]
+      : []),
   ];
   if (details.length === 0) {
     details.push(
