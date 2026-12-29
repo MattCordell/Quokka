@@ -7,7 +7,7 @@
  * Band Coverage is deliberately not judged here. A TouPlan with a Gap or Overlap is still
  * returned, so the editor can show the named errors and block saving (analyzeCoverage).
  */
-import { isInclusiveEnd, normalizeInclusiveEnd } from '../plan/coverage';
+import { FULL_DAY, normalizeInclusiveWindow } from '../plan/coverage';
 import { TOU_DAYS, type FlatPlan, type Plan, type TouBand, type TouPlan } from '../plan/types';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
@@ -329,7 +329,7 @@ function mapTouBands(period: Rec): TouMapResult {
       // CDS 1.36.0 marks startTime and endTime required, so a missing one is a malformed
       // response, not "all day". Refuse rather than assume.
       const startTime = parseCdrTime(window.startTime, false);
-      let endTime = parseCdrTime(window.endTime, true);
+      const endTime = parseCdrTime(window.endTime, true);
       if (startTime === null || endTime === null) {
         return {
           ok: false,
@@ -338,15 +338,28 @@ function mapTouBands(period: Rec): TouMapResult {
         };
       }
       // CDR publishes the last minute covered ('20:59'); Quokka stores exclusive ends (ADR-0001).
-      // An end already on a grid mark is left alone.
-      if (isInclusiveEnd(endTime, COVERAGE_INTERVAL_MINUTES)) {
-        const normalised = normalizeInclusiveEnd(endTime, COVERAGE_INTERVAL_MINUTES);
+      // An end already on a grid mark is left alone, unless it equals the start: a retailer does
+      // not publish a rate that never applies, so that means all day (ADR-0018).
+      const stored =
+        startTime === endTime
+          ? { ...FULL_DAY, fullDay: true }
+          : normalizeInclusiveWindow(startTime, endTime, COVERAGE_INTERVAL_MINUTES);
+      if (stored.fullDay) {
         adjustments.add(
-          `${label} ${startTime} to ${endTime}: ${endTime} is the last minute covered, so the end was changed to ${normalised}.`,
+          `${label} ${startTime} to ${endTime}: this means all day, so it was imported as ${stored.startTime} to ${stored.endTime}.`,
         );
-        endTime = normalised;
+      } else if (stored.endTime !== endTime) {
+        adjustments.add(
+          `${label} ${startTime} to ${endTime}: ${endTime} is the last minute covered, so the end was changed to ${stored.endTime}.`,
+        );
       }
-      bands.push({ label, startTime, endTime, rateCentsPerKwh, days });
+      bands.push({
+        label,
+        startTime: stored.startTime,
+        endTime: stored.endTime,
+        rateCentsPerKwh,
+        days,
+      });
     }
   }
 
