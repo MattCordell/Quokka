@@ -67,6 +67,8 @@ describe('groupPlans', () => {
     ['a business plan', { customerType: 'BUSINESS' }],
     ['a gas plan', { fuelType: 'GAS' }],
     ['an interstate plan', { geography: { distributors: ['Ausgrid'] } }],
+    // Link import accepts this spelling; the dropdowns group by the exact name (ADR-0018).
+    ['a distributor spelt another way', { geography: { distributors: ['Ergon Energy'] } }],
     ['a plan with no geography', { geography: undefined }],
     ['an ended plan', { effectiveTo: '2026-12-15T00:00:00.000Z' }],
     ['a plan not yet on sale', { effectiveFrom: '2027-01-01T00:00:00.000Z' }],

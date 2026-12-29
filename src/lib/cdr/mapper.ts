@@ -27,7 +27,7 @@ import {
   type TouDay,
   type TouPlan,
 } from '../plan/types';
-import { queenslandDistributors } from './distributors';
+import { namesOtherNetworksOnly } from './distributors';
 import { knownKeys } from './fields';
 import {
   flag,
@@ -1009,12 +1009,11 @@ function periodReasons(period: Rec): ImportFlag[] {
  */
 function areaReasons(geography: unknown): ImportFlag[] {
   const listed = isRecord(geography) ? geography.distributors : undefined;
-  const networks = textList(listed);
-  if (networks.length === 0 || queenslandDistributors(listed).length > 0) return [];
+  if (!namesOtherNetworksOnly(listed)) return [];
   return [
     flag('availability', {
       what: 'Plan area',
-      details: [networkNames(networks)],
+      details: [networkNames(textList(listed))],
       // Not "outside Queensland": some Essential Energy plans are also sold to Queensland homes.
       why: 'Quokka compares Queensland plans on the Energex and Ergon networks only',
     }),
@@ -1180,7 +1179,8 @@ export function mapPlanDetail(body: unknown): MapResult {
     return fail('The response did not contain a usable tariff period.');
   }
 
-  // The area comes first: whatever else is wrong, an interstate plan is not one to copy in by hand.
+  // The area is the first reason: whatever else is wrong, an interstate plan is not one to copy in
+  // by hand. A malformed response has already kept its single error line (ADR-0018).
   const reasons = [...areaReasons(data.geography), ...refusalReasons(contract, periods as Rec[])];
   const controlledLoad = mapControlledLoad(contract.controlledLoad);
   const feedIn = mapFeedIn(contract.solarFeedInTariff);
