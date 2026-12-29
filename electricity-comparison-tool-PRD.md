@@ -33,6 +33,9 @@ This PRD was hardened in a `grill-with-docs` session. The decisions below are th
 interval-beginning) — is now closed by [ADR-0016](docs/adr/0016-nem12-interval-labelling.md),
 confirmed empirically against the real supplied file.
 
+**Superseded since:** [ADR-0019](docs/adr/0019-one-controlled-load.md) replaces the two controlled
+loads (CL1 and CL2) in the text below with one.
+
 ---
 
 ## 1. Problem statement

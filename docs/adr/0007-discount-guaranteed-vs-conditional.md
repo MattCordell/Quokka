@@ -41,7 +41,7 @@ Whether V1 supports *multiple* named discounts per plan or exactly one-guarantee
 
 ## Clarification (2026-07-28)
 
-The "usage" discount component (§ above) is **General + CL1 + CL2 usage cost**, matching the
+The "usage" discount component (§ above) is **General + Controlled Load usage cost** ([ADR-0019](0019-one-controlled-load.md)), matching the
 combined-usage convention ADR-0002 already established for the supply charge. The Solar Credit
 remains the one component this ADR names as never discountable, and stays outside both the
 "usage" and "supply" bases. This was the one word the original decision left open; it doesn't
