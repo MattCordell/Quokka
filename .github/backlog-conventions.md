@@ -27,8 +27,8 @@ Last confirmed: 2026-12-30
 - Kind: `bug` or `enhancement` for product work, `dependencies` for upgrades
 - Area / component: not used
 - Priority: not used
-- Triage: `ready-for-agent` once triaged
-- Required on every issue: one kind label
+- Triage: `ready-for-agent`, added by the feature ticket template
+- Required on every open issue: at least one label
 - Other labels in the repo: `documentation` and `question` (on closed issues only)
 
 ## Board
@@ -49,8 +49,9 @@ Last confirmed: 2026-12-30
 ## Definition of ready
 
 - A clear title
-- Why the work matters
-- Acceptance criteria or a suggested change
+- What to build, or what is wrong
+- The expected outcome: acceptance criteria, a suggested change, or the expected behaviour
+- Feature tickets also list their blockers under `Blocked by`
 
 ## Staleness
 
