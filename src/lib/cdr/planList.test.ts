@@ -103,7 +103,10 @@ describe('loadPlanList', () => {
   it('warns when Energy Made Easy leaves plans out', async () => {
     const body = { data: { plans: [{ planId: 'A' }] }, meta: { totalRecords: 2, totalPages: 1 } };
     const result = await loadPlanList('origin', async () => new Response(JSON.stringify(body)));
-    expect(result).toMatchObject({ ok: true, warning: expect.stringContaining('1 plan out') });
+    expect(result).toMatchObject({
+      ok: true,
+      warning: expect.stringContaining("did not send 1 of this retailer's plans"),
+    });
   });
 
   it.each([
