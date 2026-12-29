@@ -37,8 +37,9 @@ export function aggregateUsage(
 ): CategoryUsage {
   const kwhByCategory = emptyRecord(0);
   const mappedCategories = emptyRecord(false);
-  // By registerId, the key the Register Mapping uses: a NEM12 file may repeat a register's 200
-  // record (each parses as its own Register), and that is still one circuit.
+  // Circuits with data in the period, so a meter replaced before it is not counted (ADR-0019). By
+  // registerId, the key the Register Mapping uses: a NEM12 file may repeat a register's 200 record
+  // (each parses as its own Register), and that is still one circuit.
   const controlledLoadRegisterIds = new Set<string>();
   let hasNonActualReads = false;
   const nonActualDays = new Set<string>();
@@ -51,11 +52,11 @@ export function aggregateUsage(
     if (!category || category === 'Ignore') continue;
 
     mappedCategories[category] = true;
-    if (category === 'ControlledLoad') controlledLoadRegisterIds.add(register.registerId);
 
     for (const day of register.days) {
       if (!dayInPeriod(day.date, period)) continue;
       daysWithDataByCategory[category].add(day.date);
+      if (category === 'ControlledLoad') controlledLoadRegisterIds.add(register.registerId);
 
       for (let i = 0; i < day.values.length; i++) {
         const quality = day.quality[i];
@@ -71,7 +72,10 @@ export function aggregateUsage(
   return {
     kwhByCategory,
     mappedCategories,
-    controlledLoadCircuits: controlledLoadRegisterIds.size,
+    // A mapped circuit with a gap in its data still pays its supply charge (ADR-0002).
+    controlledLoadCircuits: mappedCategories.ControlledLoad
+      ? Math.max(1, controlledLoadRegisterIds.size)
+      : 0,
     hasNonActualReads,
     nonActualDayCount: nonActualDays.size,
     daysWithData: Object.fromEntries(
