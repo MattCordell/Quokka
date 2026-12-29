@@ -110,7 +110,8 @@
           min="1"
           step="1"
           bind:value={calibrationState.form.controlledLoadCircuits}
-          required={calibrationState.form.controlledLoadKwh !== null}
+          disabled={calibrationState.form.controlledLoadKwh === null}
+          required
         />
       </label>
       <label>
