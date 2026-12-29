@@ -27,8 +27,9 @@ import {
   type TouDay,
   type TouPlan,
 } from '../plan/types';
+import { queenslandDistributors } from './distributors';
 import { knownKeys } from './fields';
-import { flag, otherDetails, uniqueFlags, type ImportFlag } from './flags';
+import { flag, otherDetails, textList, uniqueFlags, type ImportFlag } from './flags';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
@@ -1000,6 +1001,24 @@ function periodReasons(period: Rec): ImportFlag[] {
 }
 
 /**
+ * Refuses a plan that names its distributors, none of them in Queensland (#101). The CDS say a
+ * plan with no geography is not limited by area, and one whose distributor cannot be read is
+ * flagged, not refused.
+ */
+function areaReasons(geography: unknown): ImportFlag[] {
+  const listed = isRecord(geography) ? geography.distributors : undefined;
+  const networks = textList(listed);
+  if (networks.length === 0 || queenslandDistributors(listed).length > 0) return [];
+  return [
+    flag('availability', {
+      what: 'Plan area',
+      details: [`${networks.join(' and ')} network`],
+      why: 'outside Queensland, and Quokka compares Queensland plans only',
+    }),
+  ];
+}
+
+/**
  * Every reason Quokka can name for not importing a plan, not only the first. The CDS allow a
  * tariff period of its own for demand charges, so those are told apart from seasonal periods.
  */
@@ -1158,7 +1177,8 @@ export function mapPlanDetail(body: unknown): MapResult {
     return fail('The response did not contain a usable tariff period.');
   }
 
-  const reasons = refusalReasons(contract, periods as Rec[]);
+  // The area comes first: whatever else is wrong, an interstate plan is not one to copy in by hand.
+  const reasons = [...areaReasons(data.geography), ...refusalReasons(contract, periods as Rec[])];
   const controlledLoad = mapControlledLoad(contract.controlledLoad);
   const feedIn = mapFeedIn(contract.solarFeedInTariff);
   const discounts = mapDiscounts(contract.discounts);

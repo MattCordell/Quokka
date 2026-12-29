@@ -444,14 +444,16 @@ function postcodes(value: unknown, what: string): string {
 }
 
 function areaFlags(geography: unknown): ImportFlag[] {
-  if (!isPresent(geography)) return [];
+  // An empty geography is still a geography, and the CDS require it to name a distributor.
+  if (!isPresent(geography) && !isRecord(geography)) return [];
   const area = isRecord(geography) ? geography : {};
   const networks = textList(area.distributors).join(' and ');
+  const unnamed = isRecord(geography) ? 'distributor could not be read' : '';
   return [
     flag('availability', {
       what: 'Plan area',
       details: [
-        networks && `${networks} network`,
+        networks ? `${networks} network` : unnamed,
         postcodes(area.includedPostcodes, 'only'),
         postcodes(area.excludedPostcodes, 'not'),
         isRecord(geography) ? '' : 'could not be read',
