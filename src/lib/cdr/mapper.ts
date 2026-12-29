@@ -30,6 +30,7 @@ import {
 import { namesOtherNetworksOnly } from './distributors';
 import { knownKeys } from './fields';
 import {
+  capSuffix,
   flag,
   listInWords,
   networkNames,
@@ -358,7 +359,11 @@ function parseSinglePrice(
 function endDateNotes(entry: Rec, what: string): string[] {
   const { endDate } = entry;
   if (!isPresent(endDate) || endDate === OPEN_END_DATE) return [];
-  return [`${what} is published as ending on ${String(endDate)}. Check that it is still current.`];
+  const date = readableText(endDate);
+  const ending = date
+    ? `is published as ending on ${date}`
+    : 'has an end date that could not be read';
+  return [`${what} ${ending}. Check that it is still current.`];
 }
 
 interface ControlledLoadMapResult {
@@ -608,7 +613,7 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
       }
       const read = readFeedInRates(window.rates, FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, other);
       if (!read.ok) return read;
-      const windowName = entryName(window, String(window.type ?? `window ${index + 1}`));
+      const windowName = entryName(window, readableText(window.type) || `window ${index + 1}`);
       lists.push({
         name: `${name} (${windowName})`,
         stepsKey: timeWindowsKey(window) ?? window,
@@ -767,8 +772,7 @@ function mapFeedIn(value: unknown): FeedInMapResult {
   if (rates.length > 1 || rates[0].list.timeVarying) {
     const published = rates
       .map((r) => {
-        const cap = isPresent(r.volume) ? ` up to ${String(r.volume)} kWh` : '';
-        return `"${r.list.name}" ${r.cents} c/kWh${cap}`;
+        return `"${r.list.name}" ${r.cents} c/kWh${capSuffix(r.volume, 'kWh')}`;
       })
       .join('; ');
     const chosen =

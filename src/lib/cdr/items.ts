@@ -6,6 +6,7 @@
 import { namesOtherNetworksOnly } from './distributors';
 import { knownKeys } from './fields';
 import {
+  capSuffix,
   dollars,
   enumName,
   flag,
@@ -105,10 +106,7 @@ function usagePrices(block: Rec, field: string, capUnit?: string): string[] {
   return recordList(block.rates).map((rate) => {
     const unit = unitName(rate.measureUnit);
     const price = priced(rate.unitPrice, `per ${unit}${gstWording(field)}`);
-    if (!isPresent(rate.volume)) return price;
-    const volume = readableText(rate.volume);
-    const cap = volume ? `${volume} ${capUnit ?? unit}` : 'a volume that could not be read';
-    return `${price} up to ${cap}`;
+    return `${price}${capSuffix(rate.volume, capUnit ?? unit)}`;
   });
 }
 
