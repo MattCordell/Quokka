@@ -37,7 +37,8 @@ the same hours another way, and the import then filled in 0.
   end of `20:45` therefore differ, and steps that differ only in this are not gathered.
 - **Unreadable hours gather with nothing,** even when two steps write them the same way. A capped
   step with unreadable hours therefore leaves the rate at 0, even beside a single tariff, and the
-  import gives the unread times as the reason.
+  import gives the unread times as the reason. It does the same when the uncapped step of a
+  time-varying feed-in is the unread one.
 - **Public holidays are ignored,** as in the check for hours with no rate. A step for public
   holidays only is gathered with other such steps at the same times of day.
 
