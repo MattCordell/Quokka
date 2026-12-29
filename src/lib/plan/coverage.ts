@@ -38,9 +38,8 @@ export function isInclusiveEnd(hhmm: string, intervalMinutes = 30): boolean {
  *
  * Not currently called by Plans.svelte: the band editor deliberately uses exclusive-end
  * dropdowns instead of free-text inclusive entry (chosen over an inclusive-input UI to avoid a
- * hidden reinterpretation step in the common case). This transform exists — tested, ready to
- * call — for the entry points that will need it: a future free-text time field, or importing a
- * plan expressed with inclusive ends (a legacy export, or a CDR-sourced tariff).
+ * hidden reinterpretation step in the common case). This rounds an end only. Anything that holds
+ * both times, such as an import, calls `normalizeInclusiveWindow`, which also handles all day.
  */
 export function normalizeInclusiveEnd(inclusiveHHMM: string, intervalMinutes = 30): string {
   const inclusiveMinute = parseTime(inclusiveHHMM) + 1;
