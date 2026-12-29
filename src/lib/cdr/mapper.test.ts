@@ -2057,14 +2057,18 @@ describe('plans outside Queensland (#101)', () => {
     );
   });
 
-  it('names every distributor the plan lists', () => {
+  it('names every distributor the plan lists, the same way in the reason and the flag', () => {
     const essential = [
       'Essential Energy',
       'Essential Energy Standard',
       'Essential Energy Far West',
     ];
-    expect(mapRefused(forDistributors(essential)).reasons).toEqual([
-      outside('Essential Energy, Essential Energy Standard and Essential Energy Far West networks'),
+    const named =
+      'Essential Energy, Essential Energy Standard and Essential Energy Far West networks';
+    const result = mapRefused(forDistributors(essential));
+    expect(result.reasons).toEqual([outside(named)]);
+    expect(result.notImported).toEqual([
+      `Plan area: ${named} (Quokka does not check your address)`,
     ]);
   });
 

@@ -29,7 +29,15 @@ import {
 } from '../plan/types';
 import { queenslandDistributors } from './distributors';
 import { knownKeys } from './fields';
-import { flag, otherDetails, textList, uniqueFlags, type ImportFlag } from './flags';
+import {
+  flag,
+  listInWords,
+  networkNames,
+  otherDetails,
+  textList,
+  uniqueFlags,
+  type ImportFlag,
+} from './flags';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
@@ -638,12 +646,6 @@ const DAY_NAMES: Record<TouDay, string> = {
   SUN: 'Sunday',
 };
 
-/** "a", "a and b" or "a, b and c". */
-function listInWords(items: string[]): string {
-  if (items.length < 2) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
 /** Days in week order, with a run of three or more written as "Monday to Friday". */
 function describeDays(days: TouDay[]): string {
   if (days.length === TOU_DAYS.length) return 'every day';
@@ -1012,7 +1014,7 @@ function areaReasons(geography: unknown): ImportFlag[] {
   return [
     flag('availability', {
       what: 'Plan area',
-      details: [`${listInWords(networks)} network${networks.length > 1 ? 's' : ''}`],
+      details: [networkNames(networks)],
       // Not "outside Queensland": some Essential Energy plans are also sold to Queensland homes.
       why: 'Quokka compares Queensland plans on the Energex and Ergon networks only',
     }),

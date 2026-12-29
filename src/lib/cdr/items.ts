@@ -19,6 +19,7 @@ import {
   uniqueFlags,
   type FlagCategory,
   type ImportFlag,
+  networkNames,
 } from './flags';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
@@ -447,13 +448,13 @@ function areaFlags(geography: unknown): ImportFlag[] {
   // An empty geography is still a geography, and the CDS require it to name a distributor.
   if (!isPresent(geography) && !isRecord(geography)) return [];
   const area = isRecord(geography) ? geography : {};
-  const networks = textList(area.distributors).join(' and ');
+  const networks = textList(area.distributors);
   const unnamed = isRecord(geography) ? 'distributor could not be read' : '';
   return [
     flag('availability', {
       what: 'Plan area',
       details: [
-        networks ? `${networks} network` : unnamed,
+        networks.length > 0 ? networkNames(networks) : unnamed,
         postcodes(area.includedPostcodes, 'only'),
         postcodes(area.excludedPostcodes, 'not'),
         isRecord(geography) ? '' : 'could not be read',
