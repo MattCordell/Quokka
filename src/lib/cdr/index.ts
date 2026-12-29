@@ -6,8 +6,11 @@
 import type { Plan } from '../plan/types';
 import { isKnownBrandPath, lookupBrandPath } from './brandPaths';
 import { fetchPlanDetail, type FetchFn } from './client';
-import { parsePlanLink } from './link';
-import { mapPlanDetail } from './mapper';
+import type { ImportFlag } from './flags';
+import { emePlanUrl, parsePlanLink } from './link';
+import { mapPlanDetail, type MapRefusal } from './mapper';
+
+export { groupFlags, type ImportFlag } from './flags';
 
 export type ImportFailureKind =
   | 'invalid-link'
@@ -19,9 +22,20 @@ export type ImportFailureKind =
   | 'unsupported'
   | 'unexpected';
 
+/** A plan Quokka understands but cannot represent, with what the review panel shows for it. */
+export type EmeRefusal = MapRefusal & { emeUrl: string };
+
 export type EmeImportResult =
-  | { ok: true; plan: Plan; notImported: string[]; adjustments: string[]; notes: string[] }
-  | { ok: false; kind: ImportFailureKind; message: string };
+  | {
+      ok: true;
+      plan: Plan;
+      notImported: ImportFlag[];
+      adjustments: string[];
+      notes: string[];
+      emeUrl: string;
+    }
+  | EmeRefusal
+  | { ok: false; kind: Exclude<ImportFailureKind, 'unsupported'>; message: string };
 
 const MANUAL = 'You can still enter the plan manually below.';
 
@@ -84,8 +98,8 @@ export async function importPlanFromEme(
   }
 
   const mapped = mapPlanDetail(detail.body);
-  if (!mapped.ok) {
-    return { ok: false, kind: mapped.kind, message: `${mapped.message} ${MANUAL}` };
-  }
-  return mapped;
+  const emeUrl = emePlanUrl(link.emeId);
+  if (mapped.ok) return { ...mapped, emeUrl };
+  const message = `${mapped.message} ${MANUAL}`;
+  return mapped.kind === 'unsupported' ? { ...mapped, message, emeUrl } : { ...mapped, message };
 }

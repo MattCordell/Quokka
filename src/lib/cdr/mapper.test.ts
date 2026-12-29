@@ -20,7 +20,19 @@ import {
   FIELD_TOU_UNIT_PRICE,
   GST_MAPPING,
   dollarsToInclusiveCents,
+  gstWording,
+  FIELD_DEMAND_CHARGE_AMOUNT,
+  FIELD_FEE_AMOUNT,
+  FIELD_FEE_RATE,
+  FIELD_GENERAL_UNIT_PRICE,
+  FIELD_GREEN_TIER_AMOUNT,
+  FIELD_GREEN_TIER_PERCENT,
+  FIELD_GREEN_TIER_RATE,
+  FIELD_INTRINSIC_GREEN_PERCENT,
+  FIELD_METERING_MAXIMUM,
+  FIELD_METERING_MINIMUM,
 } from './gst';
+import { groupFlags, type ImportFlag } from './flags';
 import { mapPlanDetail } from './mapper';
 
 // Fixtures are edited as loose JSON to build variants, so `any` is deliberate here.
@@ -31,12 +43,19 @@ function readFixture(name: string): any {
   );
 }
 
+/** The flag every full fixture carries, because CDR plans are limited to an area. */
+const AREA = 'Plan area: ENERGEX network, only postcodes 4000 (Quokka does not check your address)';
+
+/** The wording of each flag, for tests that are not about its category. */
+const texts = (flags: readonly ImportFlag[]) => flags.map((f) => f.text);
+
 /** Fresh single-rate response with the extras stripped, to build variants from. */
 function minimalSingleRate(): any {
   const body = readFixture('single-rate-plan.json');
   const c = body.data.electricityContract;
   for (const key of ['solarFeedInTariff', 'fees', 'greenPowerCharges', 'eligibility'])
     delete c[key];
+  delete body.data.geography;
   return body;
 }
 
@@ -56,6 +75,16 @@ describe('GST mapping table', () => {
     expect(fields).toContain(FIELD_DISCOUNT_FIXED_AMOUNT);
     expect(fields).toContain(FIELD_DISCOUNT_THRESHOLD_RATE);
     expect(fields).toContain(FIELD_DISCOUNT_THRESHOLD_USAGE_AMOUNT);
+    expect(fields).toContain(FIELD_DEMAND_CHARGE_AMOUNT);
+    expect(fields).toContain(FIELD_FEE_AMOUNT);
+    expect(fields).toContain(FIELD_FEE_RATE);
+    expect(fields).toContain(FIELD_GENERAL_UNIT_PRICE);
+    expect(fields).toContain(FIELD_GREEN_TIER_AMOUNT);
+    expect(fields).toContain(FIELD_GREEN_TIER_PERCENT);
+    expect(fields).toContain(FIELD_GREEN_TIER_RATE);
+    expect(fields).toContain(FIELD_INTRINSIC_GREEN_PERCENT);
+    expect(fields).toContain(FIELD_METERING_MAXIMUM);
+    expect(fields).toContain(FIELD_METERING_MINIMUM);
     for (const row of GST_MAPPING) {
       expect(row.cdsVersion).toBe(CDS_VERSION);
       expect(row.source).not.toBe('');
@@ -74,6 +103,12 @@ describe('GST mapping table', () => {
   it('uses the feed-in price as published, with no GST added', () => {
     expect(dollarsToInclusiveCents(FIELD_FEED_IN_UNIT_PRICE, 0.03)).toBe(3);
     expect(dollarsToInclusiveCents(FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, 0.03)).toBe(3);
+  });
+
+  it('words GST beside a shown amount only where the CDS state it', () => {
+    expect(gstWording(FIELD_DEMAND_CHARGE_AMOUNT)).toBe(' excl. GST');
+    expect(gstWording(FIELD_GENERAL_UNIT_PRICE)).toBe(' incl. GST');
+    expect(gstWording(FIELD_FEE_AMOUNT)).toBe('');
   });
 
   it('refuses to convert a percentage rate as if it were dollars', () => {
@@ -116,17 +151,18 @@ describe('mapPlanDetail: single rate', () => {
   it('lists every part it did not map, and none it did', () => {
     const result = mapPlanDetail(readFixture('single-rate-plan.json'));
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toEqual([
-      'Fees such as payment processing or late payment',
-      'Green power charges',
-      'Eligibility conditions',
+    expect(texts(result.notImported)).toEqual([
+      'Fee "Payment processing": $0.5000, fixed fee (not included in bills)',
+      'Green power charge "GreenPower 100%": charged per day, scheme GREENPOWER, 100% green costs $0.1000 (not included in bills)',
+      'Eligibility condition "Other": "Synthetic eligibility rule." (Quokka cannot check whether you qualify)',
+      AREA,
     ]);
   });
 
   it('lists nothing when there is nothing extra', () => {
     const result = mapPlanDetail(minimalSingleRate());
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toEqual([]);
+    expect(texts(result.notImported)).toEqual([]);
   });
 
   it('lists controlled load, discounts, incentives and metering charges when present', () => {
@@ -138,12 +174,12 @@ describe('mapPlanDetail: single rate', () => {
     body.data.meteringCharges = [{ displayName: 'Meter' }];
     const result = mapPlanDetail(body);
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toEqual(
+    expect(texts(result.notImported)).toEqual(
       expect.arrayContaining([
         'Controlled load "CL1" (rate structure not recognised)',
         'Discount "Discount 1" (calculation method not recognised)',
-        'Incentives such as sign-up credits',
-        'Metering charges',
+        'Incentive "Credit" (not included in bills)',
+        'Metering charge "Meter" (not included in bills)',
       ]),
     );
   });
@@ -154,8 +190,8 @@ describe('mapPlanDetail: single rate', () => {
     body.data.surprise = ['y'];
     const result = mapPlanDetail(body);
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toContain('Other contract detail: brandNewThing');
-    expect(result.notImported).toContain('Other plan detail: surprise');
+    expect(texts(result.notImported)).toContain('Other contract detail: brandNewThing');
+    expect(texts(result.notImported)).toContain('Other plan detail: surprise');
   });
 
   it('flags unknown fields on the tariff period, single rate and rate too', () => {
@@ -166,7 +202,7 @@ describe('mapPlanDetail: single rate', () => {
     period.singleRate.rates[0].peakUnitPrice = '0.3000';
     const result = mapPlanDetail(body);
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toEqual([
+    expect(texts(result.notImported)).toEqual([
       'Other tariff period detail: extraDailyCharge',
       'Other single rate detail: surcharge',
       'Other rate detail: peakUnitPrice',
@@ -181,7 +217,7 @@ describe('mapPlanDetail: single rate', () => {
     period.singleRate.rates[0].measureUnit = 'KWH';
     const result = mapPlanDetail(body);
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toEqual([]);
+    expect(texts(result.notImported)).toEqual([]);
   });
 
   it('accepts a whole-year period written 03-01 to 02-28', () => {
@@ -200,7 +236,7 @@ describe('mapPlanDetail: single rate', () => {
     body.data.electricityContract.fees = [];
     const result = mapPlanDetail(body);
     if (!result.ok) throw new Error(result.message);
-    expect(result.notImported).toEqual([]);
+    expect(texts(result.notImported)).toEqual([]);
   });
 
   it('accepts a tariff period with no dates', () => {
@@ -327,7 +363,7 @@ function mapTou(body: unknown): { plan: TouPlan; notImported: string[]; adjustme
   const result = mapPlanDetail(body);
   if (!result.ok) throw new Error(result.message);
   if (result.plan.type !== 'time_of_use') throw new Error('expected a time_of_use plan');
-  return { ...result, plan: result.plan };
+  return { ...result, plan: result.plan, notImported: texts(result.notImported) };
 }
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
@@ -502,7 +538,7 @@ describe('mapPlanDetail: time of use', () => {
     const { plan, notImported } = mapTou(body);
     expect(plan.touBands[0].days).toEqual(WEEKDAYS);
     expect(notImported).toHaveLength(1);
-    expect(notImported[0]).toContain('Public holiday rates ("Peak"');
+    expect(notImported[0]).toContain('Public holiday rates "Peak"');
     expect(validatePlanShape(plan).ok).toBe(true);
   });
 
@@ -617,7 +653,7 @@ describe('mapPlanDetail: time of use', () => {
     expect(notImported).toEqual(
       expect.arrayContaining([
         'Controlled load "CL1" (rate structure not recognised)',
-        'Demand charges',
+        'Demand charge "Demand" (Quokka cannot price demand charges)',
         'Other tariff period detail: singleRate',
       ]),
     );
@@ -726,7 +762,7 @@ function cl(name: string, unitPrice: string, dailySupplyCharge?: string): any {
 function mapOk(body: unknown) {
   const result = mapPlanDetail(body);
   if (!result.ok) throw new Error(result.message);
-  return result;
+  return { ...result, notImported: texts(result.notImported) };
 }
 
 function withControlledLoad(entries: unknown): any {
@@ -906,7 +942,7 @@ describe('mapPlanDetail: solar feed-in', () => {
   it("imports the retailer's single rate as published", () => {
     const result = mapOk(readFixture('controlled-load-feed-in-plan.json'));
     expect(result.plan.feedInRateCentsPerKwh).toBe(6);
-    expect(result.notImported).toEqual([]);
+    expect(result.notImported).toEqual([AREA]);
   });
 
   it('adds no flag when the plan lists no feed-in tariff', () => {
@@ -966,6 +1002,7 @@ describe('mapPlanDetail: solar feed-in', () => {
     expect(result.notImported).toEqual([
       'Controlled load "Flexible hot water" (time-of-use rates)',
       'Government solar feed-in tariff "Example government scheme" (not added to the feed-in rate)',
+      AREA,
     ]);
     expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
   });
@@ -1438,5 +1475,233 @@ describe('mapPlanDetail: discounts', () => {
     expect(result.plan.type).toBe('time_of_use');
     expect(result.plan.discounts).toHaveLength(1);
     expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
+  });
+});
+
+/** Refusals carry every reason and every other flag (#81). */
+function mapRefused(body: unknown) {
+  const result = mapPlanDetail(body);
+  if (result.ok || result.kind !== 'unsupported') throw new Error('expected an unsupported plan');
+  return { ...result, reasons: texts(result.reasons), notImported: texts(result.notImported) };
+}
+
+describe('the review flags of an imported plan', () => {
+  const imported = () => mapPlanDetail(readFixture('single-rate-many-flags.json'));
+
+  it('names each item with its published amount and frequency, in one pattern', () => {
+    const result = imported();
+    if (!result.ok) throw new Error(result.message);
+    expect(texts(result.notImported)).toEqual([
+      'Controlled load "Example hot water" (stepped rates)',
+      'Discount "Example welcome credit" (a fixed amount of $50.00, which Quokka cannot apply)',
+      'Fee "Late payment": $12.00, fixed fee (not included in bills)',
+      'Fee "Credit card processing": 1.5% of the bill (not included in bills)',
+      'Eligibility condition "Senior card": "Synthetic seniors rule." (Quokka cannot check whether you qualify)',
+      'Metering charge "Example meter charge": $20.00 to $40.00, per year (not included in bills)',
+      'Price changes: prices are variable, "Synthetic prices may change after 30 days\' notice." (Quokka uses the prices published today)',
+      'Contract term: 1 year',
+      AREA,
+      'Meter types: Type 4 (Quokka does not know your meter type)',
+      'Plan closes to new customers: 2027-06-30T00:00:00Z',
+      'Demand charge "Example summer demand": $0.1500 per KW excl. GST, charged per month, measured per day, 16:00 to 21:00 on MON TUE WED THU FRI (Quokka cannot price demand charges)',
+    ]);
+  });
+
+  it('puts what can change the bill apart from the conditions to check', () => {
+    const result = imported();
+    if (!result.ok) throw new Error(result.message);
+    const groups = groupFlags(result.notImported);
+    expect(groups.map((g) => [g.heading, g.flags.map((f) => f.category)])).toEqual([
+      [
+        'Can change your bill',
+        ['controlled-load', 'discount', 'fee', 'fee', 'metering', 'price-change', 'demand'],
+      ],
+      [
+        'Conditions to check',
+        ['eligibility', 'contract-term', 'availability', 'availability', 'availability'],
+      ],
+    ]);
+  });
+
+  it('leaves out a heading with no flags', () => {
+    expect(groupFlags([])).toEqual([]);
+    expect(groupFlags([{ category: 'fee', text: 'x' }]).map((g) => g.heading)).toEqual([
+      'Can change your bill',
+    ]);
+  });
+
+  it.each([
+    ['green power', 'intrinsicGreenPower', { greenPercentage: '0.10' }, ': 10% ('],
+    ['a benefit period', 'benefitPeriod', 'First 12 months', 'Benefit period: "First 12 months"'],
+    ['expiry terms', 'onExpiryDescription', 'Rates revert.', 'When the term ends: "Rates revert."'],
+    [
+      'fee text',
+      'additionalFeeInformation',
+      'See terms.',
+      'Additional fee information: "See terms."',
+    ],
+  ])('flags %s', (_what, key, value, expected) => {
+    const body = minimalSingleRate();
+    body.data.electricityContract[key] = value;
+    expect(mapOk(body).notImported.join('\n')).toContain(expected);
+  });
+
+  it('flags a general unit price with the GST the CDS state', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.tariffPeriod[0].singleRate.generalUnitPrice = '0.3000';
+    expect(mapOk(body).notImported).toEqual([
+      'General unit price: $0.3000 per kWh incl. GST (it applies above an included amount, which Quokka cannot price)',
+    ]);
+  });
+
+  it('flags a business plan, and says nothing for an ongoing contract at fixed prices', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.termType = 'ONGOING';
+    body.data.electricityContract.isFixed = true;
+    expect(mapOk(body).notImported).toEqual([]);
+    body.data.customerType = 'BUSINESS';
+    expect(mapOk(body).notImported).toEqual([
+      'Customer type: Business (the plan is not offered to households)',
+    ]);
+  });
+
+  it('never prints a value that is not text', () => {
+    const body = minimalSingleRate();
+    const contract = body.data.electricityContract;
+    body.data.effectiveTo = { at: 'x' };
+    body.data.geography = 'QLD';
+    contract.fees = [{ type: {}, term: {}, amount: {}, rate: [1], description: { a: 1 } }];
+    contract.fees.push({ type: 'OTHER', term: 'FIXED', amount: { value: 1 } });
+    contract.benefitPeriod = { months: 12 };
+    contract.meterTypes = { a: 1 };
+    contract.variation = ['x'];
+    const all = mapOk(body).notImported.join('\n');
+    expect(all).not.toContain('[object Object]');
+    expect(all).toContain('amount could not be read');
+  });
+
+  it('flags an unreadable item and an unreadable list instead of dropping them', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.fees = ['junk'];
+    body.data.electricityContract.incentives = { displayName: 'not a list' };
+    expect(mapOk(body).notImported).toEqual([
+      'Incentive 1 (could not be read)',
+      'Fee 1 (could not be read)',
+    ]);
+  });
+
+  it('quotes a green power share that is not a CDS fraction, without turning it into 10000%', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.greenPowerCharges = [
+      { displayName: 'G', tiers: [{ percentGreen: '100.00', amount: '0.1' }] },
+    ];
+    expect(mapOk(body).notImported).toEqual([
+      'Green power charge "G": rate published as "100.00" green costs $0.1 (not included in bills)',
+    ]);
+  });
+
+  it('flags unknown fields inside the items it lists', () => {
+    const body = minimalSingleRate();
+    const contract = body.data.electricityContract;
+    contract.fees = [{ type: 'OTHER', surcharge: '1' }];
+    contract.greenPowerCharges = [{ displayName: 'G', tiers: [{ floor: '1' }] }];
+    contract.tariffPeriod[0].demandCharges = [{ displayName: 'D', ratchet: true }];
+    body.data.geography = { distributors: ['ENERGEX'], includedSuburbs: ['x'] };
+    expect(mapOk(body).notImported).toEqual(
+      expect.arrayContaining([
+        'Other fee detail: surcharge',
+        'Other green power tier detail: floor',
+        'Other demand charge detail: ratchet',
+        'Other plan area detail: includedSuburbs',
+      ]),
+    );
+  });
+
+  it('lists only the first few postcodes of a long list', () => {
+    const body = minimalSingleRate();
+    body.data.geography = {
+      distributors: ['ENERGEX'],
+      excludedPostcodes: Array.from({ length: 25 }, (_, i) => String(4000 + i)),
+    };
+    expect(mapOk(body).notImported).toEqual([
+      'Plan area: ENERGEX network, not postcodes 4000 4001 4002 4003 4004 4005 4006 4007 4008 4009 and 15 more (Quokka does not check your address)',
+    ]);
+  });
+});
+
+describe('the review flags of a refused plan', () => {
+  it('lists every reason, and the other flags, not only the first problem', () => {
+    const result = mapRefused(readFixture('refused-stepped-banded.json'));
+    expect(result.planName).toBe('Example Stepped Saver');
+    expect(result.reasons).toEqual([
+      'Banded daily supply charge (the supply charge changes with usage, and Quokka holds one charge per day)',
+      'Usage rates "Anytime" (stepped rates: the price changes with the amount used, which Quokka cannot price)',
+    ]);
+    expect(result.notImported).toEqual([
+      'Fee "Disconnect move out": $25.00, fixed fee (not included in bills)',
+      AREA,
+    ]);
+    expect(result.message).toContain("Check the retailer's plan documents.");
+  });
+
+  it('names a demand tariff period as demand charges, not as a season', () => {
+    const body = minimalSingleRate();
+    const periods = body.data.electricityContract.tariffPeriod;
+    periods.push({
+      displayName: 'Demand',
+      startDate: '11-01',
+      endDate: '03-31',
+      rateBlockUType: 'demandCharges',
+      demandCharges: [{ displayName: 'Summer peak', amount: '0.2' }],
+    });
+    const result = mapRefused(body);
+    expect(result.reasons).toEqual([
+      'Demand tariff period "Demand" (Quokka cannot price demand charges)',
+    ]);
+    expect(result.notImported).toEqual([
+      'Demand charge "Summer peak": $0.2 per KWH excl. GST (Quokka cannot price demand charges)',
+    ]);
+  });
+
+  it('refuses a plan with only a demand tariff', () => {
+    const body = minimalSingleRate();
+    body.data.electricityContract.tariffPeriod[0] = {
+      displayName: 'Demand only',
+      startDate: '07-01',
+      endDate: '06-30',
+      rateBlockUType: 'demandCharges',
+    };
+    expect(mapRefused(body).reasons).toEqual([
+      'Demand tariff period "Demand only" (Quokka cannot price demand charges)',
+    ]);
+  });
+
+  it('tells seasonal periods from several whole-year periods', () => {
+    expect(mapRefused(readFixture('tou-plan-seasonal.json')).reasons).toEqual([
+      'Seasonal rates: "Summer" and "Winter" (the plan has more than one tariff period, and Quokka prices one set of rates all year)',
+    ]);
+    const body = minimalSingleRate();
+    const periods = body.data.electricityContract.tariffPeriod;
+    periods.push(structuredClone(periods[0]));
+    expect(mapRefused(body).reasons[0]).toContain('Several tariff periods');
+  });
+
+  it('names a pricing model, a rate structure and a gas plan', () => {
+    const flexible = minimalSingleRate();
+    flexible.data.electricityContract.pricingModel = 'FLEXIBLE';
+    flexible.data.electricityContract.tariffPeriod[0].rateBlockUType = 'other';
+    expect(mapRefused(flexible).reasons).toEqual([
+      'Pricing model "FLEXIBLE" (this pricing model is not supported, for example flexible or quota pricing)',
+      'Tariff period "Usage" (the rate structure "other" is not supported)',
+    ]);
+    const gas = minimalSingleRate();
+    gas.data.fuelType = 'GAS';
+    expect(mapRefused(gas).reasons).toEqual(['Gas plan (Quokka compares electricity plans only)']);
+  });
+
+  it('does not say a feed-in rate was left at 0, because nothing was filled in', () => {
+    const body = readFixture('tou-plan-seasonal.json');
+    body.data.electricityContract.solarFeedInTariff = [fit('Bonus', '0.4400', 'GOVERNMENT')];
+    expect(mapRefused(body).notImported).not.toContain(FEED_IN_LEFT);
   });
 });

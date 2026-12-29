@@ -19,8 +19,9 @@
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
-  import { importPlanFromEme } from '../lib/cdr';
+  import { importPlanFromEme, type EmeImportResult, type EmeRefusal } from '../lib/cdr';
   import CoverageStrip from '../components/CoverageStrip.svelte';
+  import ImportReviewPanel from '../components/ImportReviewPanel.svelte';
   import RetailerPicker from '../components/RetailerPicker.svelte';
 
   interface FormState {
@@ -96,8 +97,10 @@
   let emeInput = $state('');
   let emeBusy = $state(false);
   let emeError = $state<string | null>(null);
-  type EmeImport = { plan: Plan; notImported: string[]; adjustments: string[]; notes: string[] };
-  let emeReview = $state<(Omit<EmeImport, 'plan'> & { name: string }) | null>(null);
+  type EmeImport = Extract<EmeImportResult, { ok: true }>;
+  // The import that filled the form, and a plan that was refused and so did not touch it.
+  let emeReview = $state<EmeImport | null>(null);
+  let emeRefusal = $state<EmeRefusal | null>(null);
   // An import that arrived while the form held unsaved work; applied only if the user agrees.
   let emePending = $state<EmeImport | null>(null);
   // The submitted link whose retailer was not recognised; the picker is open while it is set.
@@ -110,6 +113,19 @@
   // "at least one of this checkbox group", so it's checked here instead.
   let discountErrors = $derived(form.discounts.map((d) => d.components.length === 0));
   let discountPercentSum = $derived(form.discounts.reduce((sum, d) => sum + d.percent, 0));
+
+  // Announced instead of the panel itself, so a screen reader does not read out every flag.
+  let emeAnnouncement = $derived(
+    emeRefusal
+      ? `Could not import ${planLabel(emeRefusal.planName)}. The reasons are listed below.`
+      : emeReview
+        ? `Imported ${planLabel(emeReview.plan.name)}. Check the review panel before saving.`
+        : '',
+  );
+
+  function planLabel(name: string): string {
+    return name ? `"${name}"` : 'the plan';
+  }
 
   let formValid = $derived(
     (form.type !== 'time_of_use' || !!coverage?.ok) && !discountErrors.some((e) => e),
@@ -130,6 +146,7 @@
   function clearEmeState() {
     emeError = null;
     emeReview = null;
+    emeRefusal = null;
     emePending = null;
     emePickerLink = null;
   }
@@ -175,9 +192,15 @@
   async function runEmeImport(link: string, brandPath?: string) {
     emeBusy = true;
     emeError = null;
+    emeRefusal = null;
     try {
       const result = await importPlanFromEme(link, undefined, brandPath);
       if (!result.ok) {
+        if (result.kind === 'unsupported') {
+          emeRefusal = result;
+          emePickerLink = null;
+          return;
+        }
         emeError = result.message;
         if (result.kind === 'unknown-retailer') emePickerLink = link;
         return;
@@ -189,13 +212,7 @@
       if (emeInput === link) emeInput = '';
       // Checked after the request finishes, so edits made while it was in flight count too.
       if (formIsPristine()) applyEmeImport(result);
-      else
-        emePending = {
-          plan: result.plan,
-          notImported: result.notImported,
-          adjustments: result.adjustments,
-          notes: result.notes,
-        };
+      else emePending = result;
     } finally {
       emeBusy = false;
     }
@@ -206,12 +223,7 @@
     editingId = null;
     form = planToForm(imported.plan);
     emePending = null;
-    emeReview = {
-      name: imported.plan.name,
-      notImported: imported.notImported,
-      adjustments: imported.adjustments,
-      notes: imported.notes,
-    };
+    emeReview = imported;
   }
 
   function addBand() {
@@ -532,46 +544,39 @@
           <button type="button" onclick={() => (emePending = null)}>Keep my changes</button>
         </div>
       {/if}
-      {#if emeReview}
-        <div class="eme-review">
-          <p>
-            Imported "{emeReview.name}" into the form below. Rates are GST-inclusive. Review it,
-            then choose Create plan to save it.
-          </p>
-          {#if emeReview.notes.length > 0}
-            <p>Check these before saving:</p>
-            <ul>
-              {#each emeReview.notes as item, i (i)}
-                <li>{item}</li>
-              {/each}
-            </ul>
-          {/if}
-          {#if emeReview.adjustments.length > 0}
-            <p>Changed while importing, to match how Quokka stores start and end times:</p>
-            <ul>
-              {#each emeReview.adjustments as item, i (i)}
-                <li>{item}</li>
-              {/each}
-            </ul>
-          {/if}
-          {#if coverage && !coverage.ok}
-            <p role="alert">
-              The time bands have problems, listed under the bands below. Fix them before you can
-              create the plan.
-            </p>
-          {/if}
-          {#if emeReview.notImported.length > 0}
-            <p>Not imported, check the retailer's plan documents:</p>
-            <ul>
-              {#each emeReview.notImported as item, i (i)}
-                <li>{item}</li>
-              {/each}
-            </ul>
-          {/if}
-          <button type="button" onclick={startCreate}>Discard imported plan</button>
-        </div>
-      {/if}
+      <p class="sr-only">{emeAnnouncement}</p>
     </div>
+
+    <!-- Outside the live region too: the announcement above points to these. -->
+    {#if emeRefusal}
+      <ImportReviewPanel
+        heading={`Could not import ${planLabel(emeRefusal.planName)}`}
+        summary="The form below is unchanged. You can still enter the plan manually."
+        planUrl={emeRefusal.emeUrl}
+        reasons={emeRefusal.reasons}
+        flags={emeRefusal.notImported}
+      />
+    {/if}
+    {#if emeReview}
+      <ImportReviewPanel
+        heading={`Imported ${planLabel(emeReview.plan.name)}`}
+        summary="The plan is in the form below. Rates are GST-inclusive. Review it, then choose Create plan to save it."
+        planUrl={emeReview.emeUrl}
+        notes={emeReview.notes}
+        adjustments={emeReview.adjustments}
+        flags={emeReview.notImported}
+      >
+        {#if coverage && !coverage.ok}
+          <p role="alert">
+            The time bands have problems, listed under the bands below. Fix them before you can
+            create the plan.
+          </p>
+        {/if}
+        {#snippet actions()}
+          <button type="button" onclick={startCreate}>Discard imported plan</button>
+        {/snippet}
+      </ImportReviewPanel>
+    {/if}
 
     <!-- Outside the live region, so a screen reader does not read out every retailer. -->
     {#if emePickerLink !== null}
