@@ -2052,9 +2052,8 @@ describe('plans outside Queensland (#101)', () => {
   it('refuses a time-of-use plan, and still lists its area', () => {
     const result = mapRefused(readFixture('tou-plan-interstate.json'));
     expect(result.reasons).toEqual([outside('Ausgrid network')]);
-    expect(result.notImported).toContain(
-      'Plan area: Ausgrid network, only postcodes 2000 (Quokka does not check your address)',
-    );
+    // No "does not check your address" here: the reason above has just turned the plan down.
+    expect(result.notImported).toContain('Plan area: Ausgrid network, only postcodes 2000');
   });
 
   it('names every distributor the plan lists, the same way in the reason and the flag', () => {
@@ -2067,9 +2066,7 @@ describe('plans outside Queensland (#101)', () => {
       'Essential Energy, Essential Energy Standard and Essential Energy Far West networks';
     const result = mapRefused(forDistributors(essential));
     expect(result.reasons).toEqual([outside(named)]);
-    expect(result.notImported).toEqual([
-      `Plan area: ${named} (Quokka does not check your address)`,
-    ]);
+    expect(result.notImported).toEqual([`Plan area: ${named}`]);
   });
 
   it('puts the area first among several reasons, and keeps the other flags', () => {
@@ -2089,6 +2086,28 @@ describe('plans outside Queensland (#101)', () => {
       mapOk(forDistributors([name]));
     },
   );
+
+  it.each([['Ergon Energy'], ['Energex Limited'], ['ERGON ENERGY NETWORK']])(
+    'does not refuse %j, because the name starts with a Queensland distributor',
+    (name) => {
+      expect(mapOk(forDistributors(['Ausgrid', name])).plan.type).toBe('flat_rate');
+      expect(mapOk(forDistributors([name])).notImported).toEqual([
+        `Plan area: ${name} network (Quokka does not check your address)`,
+      ]);
+    },
+  );
+
+  it('refuses a name that only begins with the same letters', () => {
+    expect(mapRefused(forDistributors(['Ergonomic Power'])).reasons).toEqual([
+      outside('Ergonomic Power network'),
+    ]);
+  });
+
+  it('keeps the single error line for a malformed interstate response', () => {
+    const body = forDistributors(['Ausgrid']);
+    delete body.data.electricityContract;
+    expect(mapPlanDetail(body)).toMatchObject({ ok: false, kind: 'unexpected' });
+  });
 
   it('imports a plan that lists a Queensland distributor beside an interstate one', () => {
     mapOk(forDistributors(['Essential', 'Energex']));
