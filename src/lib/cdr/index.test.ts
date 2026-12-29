@@ -33,7 +33,11 @@ describe('importPlanFromEme', () => {
     const fetchFn = respond(new Response('{}'));
     const result = await importPlanFromEme('XYZ1234567MRE1', fetchFn);
     expect(result).toMatchObject({ ok: false, kind: 'unknown-retailer' });
-    if (!result.ok) expect(result.message).toContain('Retailer not recognised');
+    if (!result.ok) {
+      expect(result.message).toContain('Retailer not recognised');
+      expect(result.message).toContain('Choose your retailer');
+      expect(result.message).toContain('enter the plan manually');
+    }
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
@@ -63,6 +67,60 @@ describe('importPlanFromEme', () => {
       }
     },
   );
+
+  describe('with a retailer chosen by the user', () => {
+    // A prefix that no row in the brand-path table has.
+    const UNKNOWN_ID = 'XYZ1234567MRE1';
+
+    it('calls that retailer and returns the plan', async () => {
+      const fetchFn = respond(new Response(fixtureText('single-rate-plan.json'), { status: 200 }));
+      const result = await importPlanFromEme(UNKNOWN_ID, fetchFn, 'ovo-energy');
+      expect(fetchFn.mock.calls[0][0]).toBe(
+        'https://cdr.energymadeeasy.gov.au/ovo-energy/cds-au/v1/energy/plans/XYZ1234567MRE1%40EME',
+      );
+      if (!result.ok) throw new Error(result.message);
+      expect(result.plan.usage.generalRateCentsPerKwh).toBe(27.5);
+    });
+
+    it('uses the chosen retailer even when the prefix is recognised', async () => {
+      const fetchFn = respond(new Response(fixtureText('single-rate-plan.json'), { status: 200 }));
+      await importPlanFromEme('ORI0000001MRE1', fetchFn, 'agl');
+      expect(fetchFn.mock.calls[0][0]).toContain('/agl/');
+    });
+
+    it('says after a 404 that the plan may belong to a different retailer', async () => {
+      const result = await importPlanFromEme(
+        UNKNOWN_ID,
+        respond(new Response('', { status: 404 })),
+        'agl',
+      );
+      expect(result).toMatchObject({ ok: false, kind: 'not-found' });
+      if (!result.ok) {
+        expect(result.message).toContain('different retailer');
+        expect(result.message).toContain('enter the plan manually');
+      }
+    });
+
+    it('does not suggest a different retailer when the prefix picked the retailer', async () => {
+      const result = await importPlanFromEme(
+        'ORI0000001MRE1',
+        respond(new Response('', { status: 404 })),
+      );
+      if (result.ok) throw new Error('expected a failure');
+      expect(result.message).not.toContain('different retailer');
+    });
+
+    it.each([
+      ['a network failure', new TypeError('Failed to fetch'), 'network'],
+      ['a 500', new Response('', { status: 500 }), 'http'],
+      ['a non-JSON body', new Response('<html>', { status: 200 }), 'bad-body'],
+      ['an unexpected JSON body', new Response('{"hello":1}', { status: 200 }), 'unexpected'],
+    ] as const)('gives the usual message for %s', async (_n, response, kind) => {
+      const result = await importPlanFromEme(UNKNOWN_ID, respond(response), 'agl');
+      expect(result).toMatchObject({ ok: false, kind });
+      if (!result.ok) expect(result.message).toContain('enter the plan manually');
+    });
+  });
 
   it('imports a time-of-use plan as a TouPlan', async () => {
     const result = await importPlanFromEme(
