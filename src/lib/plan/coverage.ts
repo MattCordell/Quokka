@@ -116,13 +116,16 @@ function coalesce(day: TouDay, slots: boolean[], intervalMinutes: number): Cover
   return issues;
 }
 
+/** What Band Coverage reads from a band. It takes no part in pricing, so no rate is needed. */
+export type CoverageBand = Pick<TouBand, 'label' | 'startTime' | 'endTime' | 'days'>;
+
 /**
  * Validates Band Coverage (glossary.md): every interval-length slot of all 168 weekly hours
  * must be covered by exactly one band (ADR-0001). Checked on a fixed grid (default 30 min,
  * safe against 5/15/30-min register data alike — a finer register interval never splits a
  * grid slot; the engine assigns against the register's own interval at pricing time).
  */
-export function analyzeCoverage(bands: TouBand[], intervalMinutes = 30): CoverageResult {
+export function analyzeCoverage(bands: CoverageBand[], intervalMinutes = 30): CoverageResult {
   const slotsPerDay = MINUTES_PER_DAY / intervalMinutes;
   const grid: number[][] = TOU_DAYS.map(() => new Array<number>(slotsPerDay).fill(GAP));
   const misaligned: string[] = [];

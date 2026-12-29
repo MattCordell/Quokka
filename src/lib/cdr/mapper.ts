@@ -5,10 +5,17 @@
  * either refused with every reason Quokka can name, or flagged as "not imported" (#81). Nothing
  * is silently dropped.
  *
- * Band Coverage is deliberately not judged here. A TouPlan with a Gap or Overlap is still
- * returned, so the editor can show the named errors and block saving (analyzeCoverage).
+ * Band Coverage of usage rates is deliberately not judged here. A TouPlan with a Gap or Overlap
+ * is still returned, so the editor can show the named errors and block saving (analyzeCoverage).
+ * Feed-in has no editor for its hours, so a gap there is judged here (ADR-0019).
  */
-import { FULL_DAY, normalizeInclusiveWindow } from '../plan/coverage';
+import {
+  FULL_DAY,
+  analyzeCoverage,
+  normalizeInclusiveWindow,
+  type CoverageBand,
+  type CoverageIssue,
+} from '../plan/coverage';
 import {
   TOU_DAYS,
   type Discount,
@@ -17,6 +24,7 @@ import {
   type FlatPlan,
   type Plan,
   type TouBand,
+  type TouDay,
   type TouPlan,
 } from '../plan/types';
 import { knownKeys } from './fields';
@@ -163,7 +171,7 @@ const KNOWN_CONTROLLED_LOAD_SINGLE_RATE_KEYS = knownKeys(`${CONTROLLED_LOAD}.sin
 ]);
 const FEED_IN_KEYS = ['displayName', 'endDate', 'payerType', 'tariffUType'];
 const KNOWN_SINGLE_TARIFF_KEYS = knownKeys(`${FEED_IN}.singleTariff`, ['rates']);
-// The times are not shown: they only group steps, and the lowest rate is used (ADR-0019).
+// The times are not imported. They group steps and show whether any hour has no rate (ADR-0019).
 const KNOWN_TIME_VARYING_KEYS = knownKeys(`${FEED_IN}.timeVaryingTariffs[]`, [
   'displayName',
   'rates',
@@ -225,6 +233,25 @@ function parseCdrTime(value: unknown, isEnd: boolean): string | null {
   return `${m[1]}:${m[2]}`;
 }
 
+/** The weekdays a CDR time window lists, or null if Quokka does not understand its days. */
+function parseCdrDays(value: unknown): TouDay[] | null {
+  const understood = (d: unknown) =>
+    (TOU_DAYS as readonly unknown[]).includes(d) || d === PUBLIC_HOLIDAYS;
+  if (!Array.isArray(value) || value.length === 0 || !value.every(understood)) return null;
+  return TOU_DAYS.filter((d) => value.includes(d));
+}
+
+/**
+ * CDR publishes the last minute covered ('20:59'); Quokka stores exclusive ends (ADR-0001).
+ * An end already on a grid mark is left alone, unless it equals the start: a retailer does not
+ * publish a rate that never applies, so that means all day (ADR-0018).
+ */
+function storedWindow(startTime: string, endTime: string) {
+  return startTime === endTime
+    ? { ...FULL_DAY, fullDay: true }
+    : normalizeInclusiveWindow(startTime, endTime, COVERAGE_INTERVAL_MINUTES);
+}
+
 type TouMapResult = { ok: true; bands: TouBand[]; adjustments: string[] } | Failure;
 
 function bandLabel(entry: Rec, index: number): string {
@@ -264,15 +291,10 @@ function mapTouBands(period: Rec): TouMapResult {
     }
 
     for (const window of windows as Rec[]) {
-      const rawDays = window.days;
-      if (
-        !Array.isArray(rawDays) ||
-        rawDays.length === 0 ||
-        !rawDays.every((d) => (TOU_DAYS as readonly string[]).includes(d) || d === PUBLIC_HOLIDAYS)
-      ) {
+      const days = parseCdrDays(window.days);
+      if (days === null) {
         return fail(`A time window for "${label}" had days Quokka does not understand.`);
       }
-      const days = TOU_DAYS.filter((d) => rawDays.includes(d));
       if (days.length === 0) continue; // a public-holiday-only window has no weekday to place
 
       // CDS 1.36.0 marks startTime and endTime required, so a missing one is a malformed
@@ -282,13 +304,7 @@ function mapTouBands(period: Rec): TouMapResult {
       if (startTime === null || endTime === null) {
         return fail(`A time window for "${label}" had a start or end time Quokka could not read.`);
       }
-      // CDR publishes the last minute covered ('20:59'); Quokka stores exclusive ends (ADR-0001).
-      // An end already on a grid mark is left alone, unless it equals the start: a retailer does
-      // not publish a rate that never applies, so that means all day (ADR-0018).
-      const stored =
-        startTime === endTime
-          ? { ...FULL_DAY, fullDay: true }
-          : normalizeInclusiveWindow(startTime, endTime, COVERAGE_INTERVAL_MINUTES);
+      const stored = storedWindow(startTime, endTime);
       if (stored.fullDay) {
         adjustments.add(
           `${label} ${startTime} to ${endTime}: this means all day, so it was imported as ${stored.startTime} to ${stored.endTime}.`,
@@ -481,6 +497,11 @@ interface FeedInPriceList {
    */
   stepsKey: string | Rec;
   timeVarying: boolean;
+  /**
+   * When a time-varying list applies, or null if Quokka cannot tell. A single tariff has none:
+   * it always applies.
+   */
+  hours?: CoverageBand[] | null;
   rates: FeedInRate[];
 }
 
@@ -525,6 +546,28 @@ function timeWindowsKey(window: Rec): string | null {
     .join('|');
 }
 
+/**
+ * The hours of one time-varying feed-in rate, or null if Quokka cannot tell. CDS 1.36.0 requires
+ * `days` but, unlike for usage rates, makes both times optional: an absent one means the start or
+ * the end of the day. A public-holiday-only window is readable and covers no weekday.
+ */
+function readFeedInHours(timeVariations: unknown): CoverageBand[] | null {
+  const variations = entryList(timeVariations);
+  if (variations.length === 0) return null;
+  const hours: CoverageBand[] = [];
+  for (const variation of variations) {
+    if (!isRecord(variation)) return null;
+    const { startTime, endTime } = variation;
+    const days = parseCdrDays(variation.days);
+    const start = isPresent(startTime) ? parseCdrTime(startTime, false) : FULL_DAY.startTime;
+    const end = isPresent(endTime) ? parseCdrTime(endTime, true) : FULL_DAY.endTime;
+    if (days === null || start === null || end === null) return null;
+    const stored = storedWindow(start, end);
+    hours.push({ label: '', startTime: stored.startTime, endTime: stored.endTime, days });
+  }
+  return hours;
+}
+
 function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
   const notRecognised: FeedInEntryResult = { ok: false, reason: 'rate structure not recognised' };
   const lists: FeedInPriceList[] = [];
@@ -561,6 +604,7 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
         name: `${name} (${windowName})`,
         stepsKey: timeWindowsKey(window) ?? window,
         timeVarying: true,
+        hours: readFeedInHours(window.timeVariations),
         rates: read.rates,
       });
     }
@@ -583,11 +627,78 @@ function hasUnpricedUnits(lists: FeedInPriceList[]): boolean {
   return [...steps.values()].some((rates) => rates.every((r) => isPresent(r.volume)));
 }
 
+const DAY_NAMES: Record<TouDay, string> = {
+  MON: 'Monday',
+  TUE: 'Tuesday',
+  WED: 'Wednesday',
+  THU: 'Thursday',
+  FRI: 'Friday',
+  SAT: 'Saturday',
+  SUN: 'Sunday',
+};
+
+/** "a", "a and b" or "a, b and c". */
+function listInWords(items: string[]): string {
+  if (items.length < 2) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** Days in week order, with a run of three or more written as "Monday to Friday". */
+function describeDays(days: TouDay[]): string {
+  if (days.length === TOU_DAYS.length) return 'every day';
+  const runs: TouDay[][] = [];
+  for (const day of days) {
+    const run = runs.at(-1);
+    if (run && TOU_DAYS.indexOf(day) === TOU_DAYS.indexOf(run[run.length - 1]) + 1) run.push(day);
+    else runs.push([day]);
+  }
+  return listInWords(
+    runs.flatMap((run) =>
+      run.length < 3
+        ? run.map((d) => DAY_NAMES[d])
+        : [`${DAY_NAMES[run[0]]} to ${DAY_NAMES[run[run.length - 1]]}`],
+    ),
+  );
+}
+
+/** The gaps in the week, naming together the days that share the same uncovered times. */
+function describeGaps(gaps: CoverageIssue[]): string {
+  const timesByDay = new Map<TouDay, string[]>();
+  for (const { day, range } of gaps) {
+    timesByDay.set(day, [...(timesByDay.get(day) ?? []), range]);
+  }
+  const daysByTimes = new Map<string, TouDay[]>();
+  for (const [day, ranges] of timesByDay) {
+    const times = ranges.join() === '00:00-24:00' ? 'all day' : listInWords(ranges);
+    daysByTimes.set(times, [...(daysByTimes.get(times) ?? []), day]);
+  }
+  return [...daysByTimes].map(([times, days]) => `${times} ${describeDays(days)}`).join('; ');
+}
+
+/**
+ * Why some hour of the week may have no retailer feed-in rate, or null if every hour has one.
+ * Overlaps are normal here: stepped and time-varying rates share hours. The grid is one minute,
+ * because a feed-in time need not fall on the half hour and nothing is priced from these hours.
+ */
+function feedInGap(lists: FeedInPriceList[]): string | null {
+  // A single tariff applies at every hour.
+  if (lists.some((list) => !list.timeVarying)) return null;
+  if (lists.some((list) => !list.hours)) {
+    return "Quokka could not read when this plan's feed-in rates apply. Some hours may have none";
+  }
+  const { gaps } = analyzeCoverage(
+    lists.flatMap((list) => list.hours ?? []),
+    1,
+  );
+  if (gaps.length === 0) return null;
+  return `This plan publishes no feed-in rate at these times: ${describeGaps(gaps)}. Export then may earn nothing`;
+}
+
 /**
  * The retailer's feed-in rate. Where there is more than one rate (stepped or time-varying) the
- * lowest is used, so the solar credit is never overstated (ADR-0019). If any rate is unreadable
- * the lowest is unknown, so the rate stays 0. A government scheme is paid separately and does not
- * block the retailer's rate.
+ * lowest is used, so the solar credit is never overstated (ADR-0019). An hour with no published
+ * rate counts as 0 c. If any rate is unreadable the lowest is unknown, so the rate stays 0. A
+ * government scheme is paid separately and does not block the retailer's rate.
  */
 function mapFeedIn(value: unknown): FeedInMapResult {
   const entries = entryList(value);
@@ -646,6 +757,8 @@ function mapFeedIn(value: unknown): FeedInMapResult {
   notImported.push(...other);
   const rates = lists.flatMap((list) => list.rates.map((rate) => ({ ...rate, list })));
   const lowest = Math.min(...rates.map((r) => r.cents));
+  // A gap cannot lower a rate that is already 0.
+  const gap = lowest > 0 ? feedInGap(lists) : null;
   const notes = new Set<string>();
   if (rates.length > 1 || rates[0].list.timeVarying) {
     const published = rates
@@ -654,15 +767,17 @@ function mapFeedIn(value: unknown): FeedInMapResult {
         return `"${r.list.name}" ${r.cents} c/kWh${cap}`;
       })
       .join('; ');
-    notes.add(
-      `This plan's feed-in is stepped or time-varying, so the lowest published rate (${lowest} c/kWh) was filled in, to avoid overstating the solar credit. Published: ${published}.`,
-    );
+    const chosen =
+      gap === null
+        ? `This plan's feed-in is stepped or time-varying, so the lowest published rate (${lowest} c/kWh) was filled in`
+        : `${gap}, so 0 c/kWh was filled in`;
+    notes.add(`${chosen}, to avoid overstating the solar credit. Published: ${published}.`);
   }
   for (const { entry, name } of retailer) {
     for (const note of endDateNotes(entry, `The feed-in rate "${name}"`)) notes.add(note);
   }
   return {
-    rateCentsPerKwh: lowest,
+    rateCentsPerKwh: gap === null ? lowest : 0,
     notes: [...notes],
     notImported: uniqueFlags(notImported),
     leftAtZero: false,
