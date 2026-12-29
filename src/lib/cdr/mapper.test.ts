@@ -74,9 +74,9 @@ describe('mapPlanDetail: single rate', () => {
       type: 'flat_rate',
       name: 'Example Single Rate Saver',
       retailer: 'Example Retailer',
-      supply: { generalCentsPerDay: 110, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 110, controlledLoadCentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 27.5 },
-      controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
+      controlledLoad: { rateCentsPerKwh: 0 },
       feedInRateCentsPerKwh: 5,
       discounts: [],
     });
@@ -327,8 +327,8 @@ describe('mapPlanDetail: time of use', () => {
       type: 'time_of_use',
       name: 'Example Time Of Use Saver',
       retailer: 'Example Retailer',
-      supply: { generalCentsPerDay: 132, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
-      controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
+      supply: { generalCentsPerDay: 132, controlledLoadCentsPerDay: 0 },
+      controlledLoad: { rateCentsPerKwh: 0 },
       feedInRateCentsPerKwh: 0,
       discounts: [],
     });
@@ -681,13 +681,11 @@ describe('mapPlanDetail: controlled load', () => {
   it('fills CL1 and CL2 from the one controlled load, GST-inclusive, and says so', () => {
     const result = mapOk(readFixture('controlled-load-feed-in-plan.json'));
     expect(result.plan.controlledLoad).toEqual({
-      cl1RateCentsPerKwh: 19.8,
-      cl2RateCentsPerKwh: 19.8,
+      rateCentsPerKwh: 19.8,
     });
     expect(result.plan.supply).toEqual({
       generalCentsPerDay: 110,
-      cl1CentsPerDay: 5.5,
-      cl2CentsPerDay: 5.5,
+      controlledLoadCentsPerDay: 5.5,
     });
     expect(result.notes).toEqual([BOTH_CL_NOTE(19.8, 5.5)]);
     expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
@@ -698,7 +696,7 @@ describe('mapPlanDetail: controlled load', () => {
       const result = mapOk(withControlledLoad(none));
       expect(result.notes).toEqual([]);
       expect(result.notImported).toEqual([]);
-      expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(0);
+      expect(result.plan.controlledLoad.rateCentsPerKwh).toBe(0);
     }
   });
 
@@ -706,7 +704,7 @@ describe('mapPlanDetail: controlled load', () => {
     const result = mapOk(
       withControlledLoad([cl('Tariff 31', '0.2000', '0'), cl('Tariff 33', '0.2000', '0')]),
     );
-    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.plan.controlledLoad.rateCentsPerKwh).toBe(22);
     expect(result.notes).toEqual([BOTH_CL_NOTE(22, 0)]);
   });
 
@@ -718,11 +716,9 @@ describe('mapPlanDetail: controlled load', () => {
       ]),
     );
     expect(result.plan.controlledLoad).toEqual({
-      cl1RateCentsPerKwh: 22,
-      cl2RateCentsPerKwh: 22,
+      rateCentsPerKwh: 22,
     });
-    expect(result.plan.supply.cl1CentsPerDay).toBe(11);
-    expect(result.plan.supply.cl2CentsPerDay).toBe(11);
+    expect(result.plan.supply.controlledLoadCentsPerDay).toBe(11);
     expect(result.notes).toEqual([
       BOTH_CL_NOTE(22, 11),
       'The plan publishes different controlled load prices, so the higher rate and the higher supply charge were each used, even if they come from different tariffs. Published, including GST: "Tariff 31" 19.8 c/kWh and 11 c/day; "Tariff 33" 22 c/kWh and 5.5 c/day.',
@@ -731,8 +727,8 @@ describe('mapPlanDetail: controlled load', () => {
 
   it('treats a missing supply charge as 0', () => {
     const result = mapOk(withControlledLoad([cl('CL1', '0.2000')]));
-    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
-    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.plan.supply.controlledLoadCentsPerDay).toBe(0);
+    expect(result.plan.controlledLoad.rateCentsPerKwh).toBe(22);
     expect(result.notImported).toEqual([]);
   });
 
@@ -750,8 +746,8 @@ describe('mapPlanDetail: controlled load', () => {
     const entry = cl('Hot water', '0.2000', '0.0500');
     mutate(entry);
     const result = mapOk(withControlledLoad([entry]));
-    expect(result.plan.controlledLoad).toEqual({ cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 });
-    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
+    expect(result.plan.controlledLoad).toEqual({ rateCentsPerKwh: 0 });
+    expect(result.plan.supply.controlledLoadCentsPerDay).toBe(0);
     expect(result.notes).toEqual([]);
     expect(result.notImported).toEqual([
       `Controlled load "Hot water" (${reason})`,
@@ -763,7 +759,7 @@ describe('mapPlanDetail: controlled load', () => {
     const stepped = cl('Stepped', '0.9000');
     stepped.singleRate.rates[0].volume = 10;
     const result = mapOk(withControlledLoad([stepped, cl('Plain', '0.2000', '0.0500')]));
-    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.plan.controlledLoad.rateCentsPerKwh).toBe(22);
     expect(result.notes).toEqual([
       BOTH_CL_NOTE(22, 5.5),
       'Another controlled load on this plan could not be used (see "Not imported"). If that one is yours, enter its rate and supply charge.',
@@ -800,7 +796,7 @@ describe('mapPlanDetail: controlled load', () => {
     entry.startDate = '2025-07-01';
     entry.endDate = '2027-06-30';
     const result = mapOk(withControlledLoad([entry]));
-    expect(result.plan.controlledLoad.cl1RateCentsPerKwh).toBe(22);
+    expect(result.plan.controlledLoad.rateCentsPerKwh).toBe(22);
     expect(result.notes).toContain(
       'The controlled load price "CL1" is published as ending on 2027-06-30. Check that it is still current.',
     );
@@ -814,8 +810,6 @@ describe('mapPlanDetail: controlled load', () => {
     body.data.electricityContract.controlledLoad = [cl('CL1', '0.2000', '0.0500')];
     const result = mapOk(body);
     expect(result.plan.type).toBe('time_of_use');
-    expect(result.plan.controlledLoad.cl2RateCentsPerKwh).toBe(22);
-    expect(result.plan.supply.cl2CentsPerDay).toBe(5.5);
     expect(result.notes).toEqual([BOTH_CL_NOTE(22, 5.5)]);
   });
 });
@@ -876,8 +870,8 @@ describe('mapPlanDetail: solar feed-in', () => {
   it('flags a stepped feed-in published as two entries, and the unsupported controlled load', () => {
     const result = mapOk(readFixture('controlled-load-feed-in-unsupported.json'));
     expect(result.plan.feedInRateCentsPerKwh).toBe(0);
-    expect(result.plan.controlledLoad).toEqual({ cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 });
-    expect(result.plan.supply.cl1CentsPerDay).toBe(0);
+    expect(result.plan.controlledLoad).toEqual({ rateCentsPerKwh: 0 });
+    expect(result.plan.supply.controlledLoadCentsPerDay).toBe(0);
     expect(result.notes).toEqual([]);
     expect(result.notImported).toEqual([
       'Controlled load "Flexible hot water" (time-of-use rates)',

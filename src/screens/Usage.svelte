@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Nem12ParseError, parseNem12 } from '../lib/nem12';
   import type { NmiData, ParsedNem12 } from '../lib/nem12';
-  import { USAGE_CATEGORIES } from '../lib/mapping/types';
+  import { USAGE_CATEGORIES, categoryLabel } from '../lib/mapping/types';
   import type { RegisterMapping, UsageCategory } from '../lib/mapping/types';
   import { reconcileMapping } from '../lib/mapping/reconcile';
   import { validateMapping, type MappingIssue } from '../lib/mapping/validate';
@@ -215,7 +215,7 @@
                       )}
                   >
                     {#each USAGE_CATEGORIES as category (category)}
-                      <option value={category}>{category}</option>
+                      <option value={category}>{categoryLabel(category)}</option>
                     {/each}
                   </select>
                 </label>

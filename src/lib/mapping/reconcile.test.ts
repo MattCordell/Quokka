@@ -30,7 +30,7 @@ function nmiData(registerIds: string[]): NmiData {
 describe('reconcileMapping', () => {
   const goldenMapping: RegisterMapping = {
     nmi: '6407000000',
-    registers: { E1: 'General', B1: 'Generation', E3: 'CL1' },
+    registers: { E1: 'General', B1: 'Generation', E3: 'ControlledLoad' },
   };
 
   it('adopts stored categories unchanged when registers match', () => {

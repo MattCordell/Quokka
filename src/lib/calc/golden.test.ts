@@ -31,8 +31,7 @@ describe('golden calibration (ADR-0015)', () => {
     expect(bill.daysInPeriod).toBe(2);
     expect(bill.supplyCents).toBe(expected.supplyCents);
     expect(bill.generalUsageCents).toBe(expected.generalUsageCents);
-    expect(bill.cl1Cents).toBe(expected.cl1Cents);
-    expect(bill.cl2Cents).toBe(expected.cl2Cents);
+    expect(bill.controlledLoadCents).toBe(expected.controlledLoadCents);
     expect(bill.solarCreditCents).toBe(expected.solarCreditCents);
     expect(bill.guaranteedTotalCents).toBe(expected.guaranteedTotalCents);
     expect(bill.bestCaseTotalCents).toBe(expected.bestCaseTotalCents);
@@ -42,9 +41,19 @@ describe('golden calibration (ADR-0015)', () => {
     expect(isValidPlan(plan)).toBe(true);
   });
 
-  it('marks unmapped CL2 not-applicable, distinct from a genuine $0 (ADR-0002)', () => {
-    expect(bill.cl1Applicable).toBe(true);
-    expect(bill.cl2Applicable).toBe(false);
+  it('marks controlled load not-applicable without a mapped register (ADR-0002)', () => {
+    expect(bill.controlledLoadApplicable).toBe(true);
+
+    const withoutControlledLoad = computeFlatBill(
+      plan,
+      usage,
+      { ...mapping, registers: { ...mapping.registers, E3: 'Ignore' } },
+      { start: '2025-07-01', end: '2025-07-02' },
+    );
+    expect(withoutControlledLoad.controlledLoadApplicable).toBe(false);
+    expect(withoutControlledLoad.controlledLoadCents).toBe(0);
+    // Only the general daily charge: 100 c/day over 2 days.
+    expect(withoutControlledLoad.supplyCents).toBe(200);
   });
 
   it('has no non-actual reads (the golden file is all-A quality)', () => {
@@ -79,8 +88,7 @@ describe('golden calibration TOU (ADR-0015)', () => {
     expect(offpeakWeekday?.cents).toBe(950); // 38 kWh x 25c
     expect(offpeakWeekend?.kwh).toBe(0); // golden period is two weekdays only
     expect(bill.generalUsageCents).toBe(expected.generalUsageCents);
-    expect(bill.cl1Cents).toBe(expected.cl1Cents);
-    expect(bill.cl2Cents).toBe(expected.cl2Cents);
+    expect(bill.controlledLoadCents).toBe(expected.controlledLoadCents);
     expect(bill.solarCreditCents).toBe(expected.solarCreditCents);
     expect(bill.guaranteedTotalCents).toBe(expected.guaranteedTotalCents);
     expect(bill.bestCaseTotalCents).toBe(expected.bestCaseTotalCents);

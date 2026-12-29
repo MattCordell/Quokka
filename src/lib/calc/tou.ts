@@ -97,8 +97,13 @@ export function priceTouBill(
   period: Period,
   extrapolation: Bill['extrapolation'] = null,
 ): Bill {
-  const { supplyCents, cl1Applicable, cl1Cents, cl2Applicable, cl2Cents, solarCreditCents } =
-    priceSupplyClSolar(plan, agg, days);
+  const {
+    supplyCents,
+    controlledLoadApplicable,
+    controlledLoadCents,
+    controlledLoadCircuits,
+    solarCreditCents,
+  } = priceSupplyClSolar(plan, agg, days);
 
   const bandTimes = plan.touBands.map((band) => ({
     start: parseTime(band.startTime),
@@ -136,10 +141,10 @@ export function priceTouBill(
 
   const discounts = priceDiscounts(plan.discounts, {
     supplyCents,
-    usageCents: generalUsageCents + cl1Cents + cl2Cents,
+    usageCents: generalUsageCents + controlledLoadCents,
   });
   const totals = finalizeBill(
-    [supplyCents, generalUsageCents, cl1Cents, cl2Cents],
+    [supplyCents, generalUsageCents, controlledLoadCents],
     solarCreditCents,
     discounts,
   );
@@ -151,10 +156,9 @@ export function priceTouBill(
     supplyCents,
     generalUsageCents,
     bands,
-    cl1Applicable,
-    cl1Cents,
-    cl2Applicable,
-    cl2Cents,
+    controlledLoadApplicable,
+    controlledLoadCents,
+    controlledLoadCircuits,
     solarCreditCents,
     ...totals,
     discountLines: discounts.lines,

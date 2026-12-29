@@ -130,8 +130,8 @@ const PLAN_TOP_KEYS = [
   'usage',
   'touBands',
 ] as const;
-const SUPPLY_KEYS = ['generalCentsPerDay', 'cl1CentsPerDay', 'cl2CentsPerDay'] as const;
-const CONTROLLED_LOAD_KEYS = ['cl1RateCentsPerKwh', 'cl2RateCentsPerKwh'] as const;
+const SUPPLY_KEYS = ['generalCentsPerDay', 'controlledLoadCentsPerDay'] as const;
+const CONTROLLED_LOAD_KEYS = ['rateCentsPerKwh'] as const;
 const USAGE_KEYS = ['generalRateCentsPerKwh'] as const;
 const TOU_BAND_KEYS = ['label', 'startTime', 'endTime', 'rateCentsPerKwh', 'days'] as const;
 const DISCOUNT_KEYS = ['id', 'label', 'kind', 'percent', 'components'] as const;
@@ -283,12 +283,10 @@ function projectPlan(record: Record<string, unknown>): Plan {
     retailer: typeof record.retailer === 'string' ? record.retailer.trim() : '',
     supply: {
       generalCentsPerDay: numOf(record.supply, 'generalCentsPerDay'),
-      cl1CentsPerDay: numOf(record.supply, 'cl1CentsPerDay'),
-      cl2CentsPerDay: numOf(record.supply, 'cl2CentsPerDay'),
+      controlledLoadCentsPerDay: numOf(record.supply, 'controlledLoadCentsPerDay'),
     },
     controlledLoad: {
-      cl1RateCentsPerKwh: numOf(record.controlledLoad, 'cl1RateCentsPerKwh'),
-      cl2RateCentsPerKwh: numOf(record.controlledLoad, 'cl2RateCentsPerKwh'),
+      rateCentsPerKwh: numOf(record.controlledLoad, 'rateCentsPerKwh'),
     },
     feedInRateCentsPerKwh: numOf(record, 'feedInRateCentsPerKwh'),
     discounts,

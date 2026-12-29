@@ -24,7 +24,7 @@ export interface DiscountBreakdown {
   conditionalCents: number;
 }
 
-/** usage = General + CL1 + CL2 usage cents (ADR-0007 clarification); supply = the daily supply charge. */
+/** usage = General + Controlled Load usage cents (ADR-0007 clarification); supply = the daily supply charge. */
 export interface DiscountableCharges {
   supplyCents: number;
   usageCents: number;

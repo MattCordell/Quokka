@@ -37,8 +37,8 @@
     const input: ManualBillInput = {
       period: { start: form.periodStart, end: form.periodEnd },
       generalKwh: form.generalKwh,
-      cl1Kwh: form.cl1Kwh,
-      cl2Kwh: form.cl2Kwh,
+      controlledLoadKwh: form.controlledLoadKwh,
+      controlledLoadCircuits: form.controlledLoadCircuits ?? undefined,
       feedInKwh: form.feedInKwh,
       actualCents: Math.round(form.actualDollars * 100),
     };
@@ -94,22 +94,12 @@
         />
       </label>
       <label>
-        Controlled Load 1 (kWh)
+        Controlled Load (kWh)
         <input
           type="number"
           min="0"
           step="any"
-          bind:value={calibrationState.form.cl1Kwh}
-          placeholder="not applicable"
-        />
-      </label>
-      <label>
-        Controlled Load 2 (kWh)
-        <input
-          type="number"
-          min="0"
-          step="any"
-          bind:value={calibrationState.form.cl2Kwh}
+          bind:value={calibrationState.form.controlledLoadKwh}
           placeholder="not applicable"
         />
       </label>
@@ -181,13 +171,11 @@
           <dd>{formatCents(result.bill.supplyCents)}</dd>
           <dt>General usage</dt>
           <dd>{formatCents(result.bill.generalUsageCents)}</dd>
-          <dt>CL1</dt>
+          <dt>Controlled Load</dt>
           <dd>
-            {result.bill.cl1Applicable ? formatCents(result.bill.cl1Cents) : 'not applicable'}
-          </dd>
-          <dt>CL2</dt>
-          <dd>
-            {result.bill.cl2Applicable ? formatCents(result.bill.cl2Cents) : 'not applicable'}
+            {result.bill.controlledLoadApplicable
+              ? formatCents(result.bill.controlledLoadCents)
+              : 'not applicable'}
           </dd>
           <dt>Solar credit</dt>
           <dd>{formatCents(-result.bill.solarCreditCents)}</dd>

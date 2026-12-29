@@ -1,5 +1,5 @@
 import type { Register } from '../nem12';
-import type { RegisterMapping, UsageCategory } from './types';
+import { categoryLabel, type RegisterMapping, type UsageCategory } from './types';
 
 export interface MappingIssue {
   type: 'interval-length';
@@ -36,7 +36,7 @@ export function validateMapping(registers: Register[], mapping: RegisterMapping)
         type: 'interval-length',
         category,
         registerIds: group.map((r) => r.registerId),
-        message: `Registers mapped to ${category} have mismatched interval lengths (${[...intervalLengths].join(', ')} min): ${group.map((r) => r.registerId).join(', ')}.`,
+        message: `Registers mapped to ${categoryLabel(category)} have mismatched interval lengths (${[...intervalLengths].join(', ')} min): ${group.map((r) => r.registerId).join(', ')}.`,
       });
     }
   }

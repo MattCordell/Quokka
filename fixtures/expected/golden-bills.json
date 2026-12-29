@@ -14,44 +14,40 @@
     "generalPeak": 20,
     "generalOffpeak": 38,
     "generalTotal": 58,
-    "cl1": 4,
-    "cl2": 0,
+    "controlledLoad": 4,
     "generation": 8
   },
   "expectedBills": {
     "plan-flat-demo": {
       "supplyCents": 210,
       "generalUsageCents": 1740,
-      "cl1Cents": 80,
-      "cl2Cents": 0,
+      "controlledLoadCents": 80,
       "solarCreditCents": 40,
       "discountCents": 0,
       "guaranteedTotalCents": 1990,
       "bestCaseTotalCents": 1990,
       "totalCents": 1990,
       "totalDollars": 19.90,
-      "breakdown": "supply (100+5)*2=210 + general 58*30=1740 + cl1 4*20=80 - solar 8*5=40"
+      "breakdown": "supply (100+5)*2=210 + general 58*30=1740 + controlled load 4*20=80 - solar 8*5=40"
     },
     "plan-tou-demo": {
       "supplyCents": 230,
       "generalPeakCents": 1000,
       "generalOffpeakCents": 950,
       "generalUsageCents": 1950,
-      "cl1Cents": 80,
-      "cl2Cents": 0,
+      "controlledLoadCents": 80,
       "solarCreditCents": 40,
       "discountCents": 0,
       "guaranteedTotalCents": 2220,
       "bestCaseTotalCents": 2220,
       "totalCents": 2220,
       "totalDollars": 22.20,
-      "breakdown": "supply (110+5)*2=230 + peak 20*50=1000 + offpeak 38*25=950 + cl1 4*20=80 - solar 8*5=40"
+      "breakdown": "supply (110+5)*2=230 + peak 20*50=1000 + offpeak 38*25=950 + controlled load 4*20=80 - solar 8*5=40"
     },
     "plan-flat-discount-demo": {
       "supplyCents": 210,
       "generalUsageCents": 1740,
-      "cl1Cents": 80,
-      "cl2Cents": 0,
+      "controlledLoadCents": 80,
       "solarCreditCents": 40,
       "preDiscountCents": 1990,
       "guaranteedDiscountCents": 203,

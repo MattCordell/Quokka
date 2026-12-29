@@ -52,9 +52,9 @@ function touPlan(bands: TouBand[], overrides: Partial<TouPlan> = {}): TouPlan {
     name: 'Test TOU Plan',
     retailer: 'Test Co',
     type: 'time_of_use',
-    supply: { generalCentsPerDay: 100, cl1CentsPerDay: 5, cl2CentsPerDay: 3 },
+    supply: { generalCentsPerDay: 100, controlledLoadCentsPerDay: 5 },
     touBands: bands,
-    controlledLoad: { cl1RateCentsPerKwh: 20, cl2RateCentsPerKwh: 15 },
+    controlledLoad: { rateCentsPerKwh: 20 },
     feedInRateCentsPerKwh: 5,
     discounts: [],
     ...overrides,
@@ -155,8 +155,8 @@ describe('priceTouBill / computeTouBill', () => {
     const usage = nmiData([register({ days: [day({ values: new Array(48).fill(0.05) })] })]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
     const plan = touPlan([PEAK, OFFPEAK_WEEKDAY], {
-      supply: { generalCentsPerDay: 0, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
-      controlledLoad: { cl1RateCentsPerKwh: 0, cl2RateCentsPerKwh: 0 },
+      supply: { generalCentsPerDay: 0, controlledLoadCentsPerDay: 0 },
+      controlledLoad: { rateCentsPerKwh: 0 },
       feedInRateCentsPerKwh: 0,
     });
 
@@ -181,7 +181,7 @@ describe('priceTouBill / computeTouBill', () => {
       registers: { E1: 'General', B1: 'Generation' },
     };
     const plan = touPlan([PEAK, OFFPEAK_WEEKDAY], {
-      supply: { generalCentsPerDay: 10, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 10, controlledLoadCentsPerDay: 0 },
       feedInRateCentsPerKwh: 100,
     });
 
@@ -237,7 +237,7 @@ describe('priceTouBill / computeTouBill', () => {
     ]);
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', E3: 'CL1' },
+      registers: { E1: 'General', E3: 'ControlledLoad' },
     };
     const plan = touPlan([PEAK, OFFPEAK_WEEKDAY], {
       discounts: [{ id: 'd', label: '', kind: 'guaranteed', percent: 10, components: ['usage'] }],
@@ -245,7 +245,7 @@ describe('priceTouBill / computeTouBill', () => {
 
     const bill = computeTouBill(plan, usage, mapping, period);
 
-    expect(bill.discountLines[0].baseCents).toBe(bill.generalUsageCents + bill.cl1Cents);
+    expect(bill.discountLines[0].baseCents).toBe(bill.generalUsageCents + bill.controlledLoadCents);
   });
 
   it('extrapolation defaults to null and is carried through unchanged when supplied', () => {
@@ -300,7 +300,7 @@ describe('aggregateGeneralWeek — daysByDow', () => {
     ]);
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', E3: 'CL1' },
+      registers: { E1: 'General', E3: 'ControlledLoad' },
     };
 
     const { daysByDow } = aggregateGeneralWeek(usage, mapping, period);
