@@ -23,6 +23,7 @@
   let xTicks = $derived(data.filter((_, i) => i % tickEvery === 0).map((d) => d.label));
 
   // Each label wraps within its share of the width, so long band names do not run together.
+  // LayerChart would otherwise cut a label short before wrapping it.
   let chartWidth = $state(0);
   let tickLabelWidth = $derived(chartWidth > 0 ? (chartWidth * 0.8) / xTicks.length : undefined);
 </script>
@@ -39,7 +40,7 @@
       {height}
       padding={{ top: 8, right: 8, bottom: 40, left: 64 }}
       props={{
-        xAxis: { ticks: xTicks, tickLabelProps: { width: tickLabelWidth } },
+        xAxis: { ticks: xTicks, tickLabelProps: { width: tickLabelWidth, truncate: false } },
         yAxis: { format },
       }}
     />
