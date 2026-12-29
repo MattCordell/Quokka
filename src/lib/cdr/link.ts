@@ -7,6 +7,7 @@
  */
 
 const SUFFIX = '@EME';
+const PLAN_PAGE = 'https://www.energymadeeasy.gov.au/plan';
 // Real EME ids look like ORI1133160MRE2. The prefix (first 3 chars) identifies the retailer.
 const ID_PATTERN = /^[A-Z0-9]{4,}$/;
 const PREFIX_LENGTH = 3;
@@ -19,6 +20,8 @@ export interface ParsedPlanLink {
   prefix: string;
   /** CDR plan ID, unencoded: `<emeId>@EME`. */
   cdrPlanId: string;
+  /** The postcode of a pasted link, four digits, kept for the link back to the plan page. */
+  postcode?: string;
 }
 
 export type ParseLinkResult = { ok: true; link: ParsedPlanLink } | { ok: false; message: string };
@@ -39,15 +42,28 @@ function decodeFully(value: string): string {
   return current;
 }
 
+/** The parameters of a link or a pasted query string; null when the input is neither. */
+function queryOf(input: string): URLSearchParams | null {
+  const start = input.indexOf('?');
+  return start === -1 ? null : new URLSearchParams(input.slice(start + 1).split('#')[0]);
+}
+
 function extractRawId(input: string): string | null {
   const trimmed = input.trim();
   if (trimmed === '') return null;
-  // A link, or a pasted query string: take the `id` parameter (URLSearchParams decodes once).
-  if (trimmed.includes('?')) {
-    const query = trimmed.slice(trimmed.indexOf('?') + 1).split('#')[0];
-    return new URLSearchParams(query).get('id');
-  }
-  return trimmed;
+  const query = queryOf(trimmed);
+  // URLSearchParams decodes once.
+  return query ? query.get('id') : trimmed;
+}
+
+/**
+ * The plan's page on Energy Made Easy. Built from the normalised id and a fixed host, so pasted
+ * text never becomes a link target. Without a postcode the page asks for one before it shows the
+ * plan.
+ */
+export function emePlanUrl(emeId: string, postcode?: string): string {
+  const url = `${PLAN_PAGE}?id=${encodeURIComponent(emeId)}`;
+  return postcode ? `${url}&postcode=${encodeURIComponent(postcode)}` : url;
 }
 
 function linkFor(emeId: string, cdrPlanId: string): ParsedPlanLink {
@@ -79,5 +95,12 @@ export function parsePlanLink(input: string): ParseLinkResult {
   if (id.endsWith(SUFFIX)) id = id.slice(0, -SUFFIX.length);
   if (!ID_PATTERN.test(id)) return failure;
 
-  return { ok: true, link: linkFor(id, `${id}${SUFFIX}`) };
+  const postcode = queryOf(input.trim())?.get('postcode') ?? '';
+  return {
+    ok: true,
+    link: {
+      ...linkFor(id, `${id}${SUFFIX}`),
+      ...(/^\d{4}$/.test(postcode) ? { postcode } : {}),
+    },
+  };
 }

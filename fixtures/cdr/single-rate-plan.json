@@ -52,7 +52,7 @@
           "displayName": "GreenPower 100%",
           "scheme": "GREENPOWER",
           "type": "FIXED_PER_DAY",
-          "tiers": [{ "percentGreen": "100.00", "rate": "0.1000" }]
+          "tiers": [{ "percentGreen": "1.00", "amount": "0.1000" }]
         }
       ],
       "eligibility": [{ "type": "OTHER", "information": "Synthetic eligibility rule." }]

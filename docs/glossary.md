@@ -56,6 +56,9 @@ The retailer segment of a CDR request URL, for example `origin` or `sumo-power`:
 ### Distributor
 The company that owns the poles and wires at a property: in Queensland, **Energex** (South East Queensland) or **Ergon** (regional Queensland). A retailer's plan is offered for one distributor or more, and Quokka groups a retailer's plan list by it ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)). Ergon Energy the retailer is not the same thing as Ergon the distributor.
 
+### Import Flag
+One feature of a CDR plan that Quokka cannot represent, such as a fee, a demand charge or an eligibility condition. It has a category and one line of wording: what it is, its published name, its amount if any, then why it was left out. The import review panel lists flags under "Can change your bill" or "Conditions to check". A plan that is refused also has flags that give the reasons. A flag is shown once, at import, and is not stored on the **Plan** ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)).
+
 ---
 
 ## Usage data

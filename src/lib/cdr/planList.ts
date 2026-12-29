@@ -12,7 +12,8 @@ import {
   type PlanDetailResult,
 } from './client';
 import { MANUAL } from './index';
-import { entryList, mapControlledLoad, mapPlanDetail } from './mapper';
+import { mapControlledLoad, mapPlanDetail } from './mapper';
+import { entryList } from './values';
 
 /** The two Queensland distributors, spelt as Energy Made Easy publishes them. */
 export const DISTRIBUTORS = ['Energex', 'Ergon'] as const;
@@ -223,7 +224,12 @@ export function describeVersion(planId: string, detail: PlanDetailResult): PlanV
     : [];
 
   if (!mapped.ok) {
-    const label = `Cannot be imported: ${mapped.message} ${[...facts, id].join(', ')}`;
+    // A refusal's message ends with advice the review panel gives; its reasons are enough here.
+    const why =
+      mapped.kind === 'unsupported'
+        ? `${mapped.reasons.map((r) => r.text).join('; ')}.`
+        : mapped.message;
+    const label = `Cannot be imported: ${why} Other details: ${[...facts, id].join(', ')}`;
     return { planId, label, loaded: true };
   }
 
