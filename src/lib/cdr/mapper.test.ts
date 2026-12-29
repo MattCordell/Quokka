@@ -1234,12 +1234,13 @@ describe('mapPlanDetail: discounts', () => {
     ['0.07', 7],
     ['0.10', 10],
     ['0.12345', 12.345],
-    ['1', 100],
+    ['0.99', 99],
   ])('reads the rate %s as %d percent', (rate, percent) => {
     expect(discountsOf(withDiscounts([discount('D', rate)]))[0].percent).toBe(percent);
   });
 
-  it.each([undefined, '', 'abc', '0', '-0.1', '1.5', '10', 0.1])(
+  // "1" is 100% by the CDS, but a retailer meaning 1% would make the plan look free.
+  it.each([undefined, '', 'abc', '0', '-0.1', '1', '1.0000', '1.5', '10', 0.1])(
     'does not import a rate it cannot read (%j)',
     (rate) => {
       const result = mapOk(withDiscounts([discount('D', rate)]));
@@ -1354,6 +1355,18 @@ describe('mapPlanDetail: discounts', () => {
       '15% above a usage threshold of 1000, which Quokka cannot apply',
     ],
     [undefined, 'a percentage above a usage threshold, which Quokka cannot apply'],
+    [
+      { rate: '0.15', usageAmount: { value: 1000 } },
+      '15% above a usage threshold, which Quokka cannot apply',
+    ],
+    [
+      { rate: '0.15', usageAmount: ['1000'] },
+      '15% above a usage threshold, which Quokka cannot apply',
+    ],
+    [
+      { rate: '0.15', usageAmount: 'lots' },
+      '15% above a usage threshold, which Quokka cannot apply',
+    ],
   ])('lists an over-threshold discount (%j)', (percentOverThreshold, reason) => {
     const entry = {
       displayName: 'T',
