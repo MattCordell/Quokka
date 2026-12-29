@@ -4,7 +4,7 @@
  * stays available in every case (ADR-0018). Nothing here saves anything.
  */
 import type { Plan } from '../plan/types';
-import { lookupBrandPath } from './brandPaths';
+import { isKnownBrandPath, lookupBrandPath } from './brandPaths';
 import { fetchPlanDetail, type FetchFn } from './client';
 import { parsePlanLink } from './link';
 import { mapPlanDetail } from './mapper';
@@ -27,7 +27,7 @@ const MANUAL = 'You can still enter the plan manually below.';
 
 /**
  * `chosenBrandPath` is the retailer the user picked after the prefix lookup failed; it replaces
- * the lookup.
+ * the lookup. It goes into the request URL, so only a brand path from the table is accepted.
  */
 export async function importPlanFromEme(
   input: string,
@@ -40,7 +40,7 @@ export async function importPlanFromEme(
   const { link } = parsed;
 
   const brandPath = chosenBrandPath ?? lookupBrandPath(link.prefix);
-  if (brandPath === null) {
+  if (brandPath === null || !isKnownBrandPath(brandPath)) {
     return {
       ok: false,
       kind: 'unknown-retailer',

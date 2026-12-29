@@ -20,6 +20,11 @@ export function lookupBrandPath(prefix: string): string | null {
   return rows.find((row) => row.prefix === wanted)?.brandPath ?? null;
 }
 
+/** True if the table holds this brand path exactly. */
+export function isKnownBrandPath(brandPath: string): boolean {
+  return rows.some((row) => row.brandPath === brandPath);
+}
+
 /** Every retailer in the table, sorted by display name. */
 export function listRetailers(): Retailer[] {
   return [...rows].sort((a, b) => a.name.localeCompare(b.name, 'en-AU'));
