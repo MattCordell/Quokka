@@ -157,6 +157,7 @@ body {
 }
 
 :where(fieldset) {
+  box-sizing: border-box;
   min-width: 0;
   margin: 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
@@ -186,7 +187,9 @@ body {
   font-weight: 600;
 }
 
-:focus-visible {
+/* A date field does not match :focus-visible while its own calendar button has the focus. */
+:focus-visible,
+input[type='date']:focus-within {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -292,7 +295,7 @@ select:disabled {
 .options {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-2) var(--space-4);
 }
 
 .option {

@@ -988,6 +988,11 @@
     max-width: var(--width-form);
   }
 
+  /* Scrolls on a phone rather than squeezing the messages into a sliver. */
+  .table-scroll table {
+    min-width: 40rem;
+  }
+
   .plan-list {
     margin: 0;
     padding: 0;

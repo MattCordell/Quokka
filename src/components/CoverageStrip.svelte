@@ -72,6 +72,7 @@
         y={dayIndex * rowHeight}
         width={cellWidth}
         height={rowHeight}
+        shape-rendering="crispEdges"
         fill={cellFill(value)}
       />
     {/each}

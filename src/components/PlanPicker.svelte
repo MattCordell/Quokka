@@ -177,7 +177,7 @@
       <p class="note">Your electricity bill names your distributor.</p>
 
       <!-- Always in the page, so a screen reader hears it change. -->
-      <p aria-live="polite">
+      <p class="progress" aria-live="polite">
         {#if selected && selected.planIds.length > 1}
           {versions === null
             ? `Loading versions: ${loaded} of ${selected.planIds.length}…`
@@ -233,6 +233,11 @@
   .plan-picker,
   form {
     gap: var(--space-3);
+  }
+
+  /* Stays in the page while empty, but gives back the gap it would leave. */
+  .progress:empty {
+    margin-top: calc(-1 * var(--space-3));
   }
 
   .version {
