@@ -752,10 +752,13 @@ const DISCOUNT_CONDITIONS: ReadonlyMap<unknown, string> = new Map([
   ['DIRECT_DEBIT', 'pay by direct debit'],
 ]);
 
-/** A RateString is a fraction ("0.10" is 10%). Null unless it is above 0 and at most 1. */
+/**
+ * A RateString is a fraction ("0.10" is 10%). Null unless it is above 0 and below 1: a 100%
+ * discount is far more likely to be 1% written wrongly, and would make the plan look free.
+ */
 function parsePercent(value: unknown): number | null {
   const rate = parseAmount(value);
-  if (rate === null || rate === 0 || rate > 1) return null;
+  if (rate === null || rate === 0 || rate >= 1) return null;
   return Number((rate * 100).toPrecision(12)); // strips float noise: 0.07 * 100 is 7
 }
 
@@ -770,7 +773,8 @@ function unsupportedMethodReason(entry: Rec): string {
     const block = isRecord(entry.percentOverThreshold) ? entry.percentOverThreshold : {};
     const percent = parsePercent(block.rate);
     const rate = percent === null ? 'a percentage' : `${percent}%`;
-    const threshold = isPresent(block.usageAmount) ? ` of ${String(block.usageAmount)}` : '';
+    const threshold =
+      parseAmount(block.usageAmount) === null ? '' : ` of ${String(block.usageAmount)}`;
     return `${rate} above a usage threshold${threshold}, which Quokka cannot apply`;
   }
   return 'calculation method not recognised';
