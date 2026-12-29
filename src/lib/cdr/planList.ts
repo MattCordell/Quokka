@@ -144,7 +144,7 @@ export async function loadPlanList(
     warning:
       missing === 0
         ? null
-        : `Energy Made Easy left ${missing === 1 ? '1 plan' : `${missing} plans`} out of this list. If you cannot find yours, import it by its link.`,
+        : `Energy Made Easy did not send ${missing} of this retailer's plans, so this list may be incomplete. If you cannot find yours, import it by its link.`,
   };
 }
 
