@@ -92,6 +92,11 @@ change touching it must keep the **golden calibration test** passing —
 [fixtures/expected/golden-bills.json](fixtures/expected/golden-bills.json) is the acceptance
 gate for the whole calc engine (ADR-0015), not just whichever ticket touches it.
 
+### UI styling
+
+UI work uses the design tokens and shared classes in [src/app.css](src/app.css), never hard-coded
+colours, so light and dark themes stay in step.
+
 ### Fixtures are the test oracle
 
 [fixtures/](fixtures/) holds synthetic NEM12/plan/mapping data with hand-computed expected
