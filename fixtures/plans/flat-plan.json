@@ -5,17 +5,15 @@
   "type": "flat_rate",
   "supply": {
     "generalCentsPerDay": 100,
-    "cl1CentsPerDay": 5,
-    "cl2CentsPerDay": 0
+    "controlledLoadCentsPerDay": 5
   },
   "usage": {
     "generalRateCentsPerKwh": 30
   },
   "controlledLoad": {
-    "cl1RateCentsPerKwh": 20,
-    "cl2RateCentsPerKwh": 0
+    "rateCentsPerKwh": 20
   },
   "feedInRateCentsPerKwh": 5,
   "discounts": [],
-  "_note": "All rates GST-inclusive (PRD 7.4). CL1 charges apply only if a register is mapped to CL1 (ADR-0002)."
+  "_note": "All rates GST-inclusive (PRD 7.4). Controlled load charges apply only if a register is mapped to Controlled Load (ADR-0002)."
 }

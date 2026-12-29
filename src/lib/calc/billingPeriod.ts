@@ -67,7 +67,7 @@ export function quarterMonthPeriods(quarter: Period): [Period, Period, Period] {
  * The candidate window for the "annual" Billing Period (ADR-0006): the most recent 365 calendar
  * days of `span`, or the whole span if it's shorter. Calendar-only — like `resolveLastQuarter`,
  * it doesn't know how much of that window actually has data; `scaleCategoryUsage`/
- * `scaleGeneralWeek` derive the real per-category/per-day-of-week scaling from the aggregation
+ * `scaleWeek` derive the real per-category/per-day-of-week scaling from the aggregation
  * over this period, not from this function's calendar span.
  */
 export function resolveAnnualPeriod(span: Period): Period {
@@ -116,12 +116,12 @@ function annualReferenceWindow(end: string): Period {
 
 /**
  * Each day-of-week's expected occurrence count in a canonical 365-day year ending at `period.end`
- * (see `annualReferenceWindow`) — the denominator `scaleGeneralWeek` compares real sample coverage
+ * (see `annualReferenceWindow`) — the denominator `scaleWeek` compares real sample coverage
  * against, in place of the constant `ANNUAL_DAYS / 7` (52.142857...). A calendar year is 52 weeks
  * + 1 day, so exactly one day-of-week occurs 53 times and the other six occur 52 times — never a
  * fraction. Using the exact integer split (rather than the same fractional average for every day)
  * means a genuinely gapless 365-day sample has `sampled === expected` for every day and scores
- * factor 1 (see `scaleGeneralWeek`), instead of six of the seven days being silently inflated
+ * factor 1 (see `scaleWeek`), instead of six of the seven days being silently inflated
  * ~0.27% by a denominator no real calendar year can actually match.
  */
 export function expectedDaysByDow(period: Period): Record<TouDay, number> {
@@ -150,9 +150,9 @@ export function scaleCategoryUsage(agg: CategoryUsage): CategoryUsage {
 }
 
 /**
- * Scales every weekly General slot for annual extrapolation, one day-of-week at a time: each
+ * Scales every slot of a weekly profile for annual extrapolation, one day-of-week at a time: each
  * day-of-week's factor is `expectedByDow[day] / daysByDow[day]` (its own actual sample size, from
- * `aggregateGeneralWeek`, against its own real calendar expectation, from `expectedDaysByDow`),
+ * `aggregateWeek`, against its own real calendar expectation, from `expectedDaysByDow`),
  * not one blanket factor applied to the whole map. A single global factor (raw total scaled by
  * `ANNUAL_DAYS / sampledDays`) silently mis-weights any sample that isn't an exact multiple of 7
  * days: a day-of-week sampled fewer times than others would be under-represented in the projected
@@ -167,7 +167,7 @@ export function scaleCategoryUsage(agg: CategoryUsage): CategoryUsage {
  * `expectedByDow` must come from `expectedDaysByDow`, not a constant fraction — see that function's
  * doc comment for why a fractional per-day expectation silently over-scales a gapless full year.
  */
-export function scaleGeneralWeek(
+export function scaleWeek(
   week: Map<string, number>,
   daysByDow: Record<TouDay, number>,
   expectedByDow: Record<TouDay, number>,
@@ -181,7 +181,7 @@ export function scaleGeneralWeek(
 }
 
 /**
- * The day(s) of the week with zero General samples in `daysByDow` — days no amount of scaling
+ * The day(s) of the week with zero samples in `daysByDow` — days no amount of scaling
  * can project, because none were ever measured. Empty when the sample covers every day of the
  * week at least once.
  */

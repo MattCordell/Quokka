@@ -1,0 +1,97 @@
+# ADR 0019: One controlled load, priced on the regular tariff when a plan does not offer it
+
+- **Status:** Accepted
+- **Date:** 2026-12-29
+- **Deciders:** Matt Cordell
+
+## Context
+
+Quokka had two controlled load categories, CL1 and CL2, with two sets of plan fields and bill lines.
+Retailers price them as one thing. In a sample of residential Energex plans, the two prices differed
+by 0 to about 0.4 c/kWh including GST, and both daily supply charges were $0 ([#77 plan
+comment](https://github.com/MattCordell/Quokka/issues/77#issuecomment-8167622786)). The CDR import
+already wrote one value to both fields (#77).
+
+CL1 and CL2 are still separate network tariffs, so a household can have both circuits.
+
+Two related problems came out of #77. A plan with no controlled load priced that usage as free, which
+made it look cheaper than it is. A plan with several feed-in rates imported 0.
+
+## Decision
+
+**One category.** The Usage Category is Controlled Load. A Plan has one controlled load usage rate
+and one daily supply charge, and a Bill has one controlled load line.
+
+**Circuits.** Each register mapped to Controlled Load is one circuit, identified by its register ID.
+Only registers with data in the period are counted, but never fewer than one: a gap in the data does
+not remove the supply charge of a mapped circuit. The kWh of all circuits are summed and priced at
+the one rate. The daily supply charge is billed **once per circuit**: `charge x days x circuits`. The
+Bill shows the count when it is more than one.
+Manual bill entry has a "number of controlled load circuits" input (a whole number, default 1).
+
+**A $0 usage rate means "not offered".** That usage is billed on the regular tariff: the general rate
+on a flat plan, or the time-of-use band for when the power was used. No controlled load supply charge
+applies, even if one is entered. A $0 **supply charge** with a non-zero rate is normal, and the usage
+is priced at the controlled load rate. The cost stays on the controlled load line, marked as priced on
+the regular tariff, and counts as usage for discounts ([ADR-0007](0007-discount-guaranteed-vs-conditional.md)).
+
+**Never understate a time-of-use bill.** A TOU plan that needs the controlled load weekly profile is
+left out of the Comparison, with the reason, when that profile is unusable: an interval length that
+does not divide 30 minutes, or in Annual mode a day of the week with no controlled load data.
+
+**Old data.** Saved plans, Register Mappings and plan files with CL1 and CL2 are migrated, not
+dropped. Where the two values differ, the higher rate and, separately, the higher supply charge are
+kept. A value that is not a number leaves the plan invalid, as before, and never becomes 0. Storage
+and plan-file import share one plan migration function. The storage version is 2 and reads version 1.
+The export version is 2 and imports versions 1 and 2.
+
+The plan library moves to a new storage key, and the version 1 key is read only until the new one
+exists. A tab still running the old build reads version 2 data as empty, so saving from it would
+otherwise replace the whole library.
+
+**Several feed-in rates.** When a plan publishes more than one retailer feed-in rate (stepped or
+time-varying), the CDR import fills in the lowest, which may be 0, and lists every rate for review.
+The rate stays 0 when the lowest cannot be known:
+
+- any retailer rate is unreadable or not priced per kWh, or
+- every step of a price has a volume cap, so units above the cap have no published price.
+
+A stepped feed-in is published as one tariff per step, so steps are gathered across tariffs: all the
+single tariffs, or the time-varying ones that cover the same hours. Government tariffs stay excluded.
+
+## Consequences
+
+- **Two registers on one old category** now pay two supply charges. A household with two registers
+  both mapped to CL1 paid one before.
+- **A split or replaced meter counts twice.** A circuit split over two registers, or a meter replaced
+  under a new register ID inside the period, is charged once per register. The count on the Bill is
+  the clue.
+- **Coverage gaps can be hidden.** Missing days are counted per category. A gap in one circuit no
+  longer shows if the other has data that day, and Annual can then under-project it. Two General
+  registers already behave this way.
+- **A new interval-length warning** appears if a former CL1 and CL2 have different interval lengths.
+  The kWh total is still right.
+- **The upgrade is one-way.** An older build cannot read version 2 data. It still sees the version 1
+  plan library, and changes made to that after the upgrade do not reach this build. A Register Mapping
+  keeps its key, so an old tab can overwrite one; the user maps the registers again.
+- **A saved plan is not told apart.** Quokka does not say on screen that a saved plan's two values
+  were reduced to one. A plan-file import does say so.
+- **Time windows are not checked for gaps.** A time-varying feed-in that lists only some hours
+  imports as its lowest listed rate, which would overstate the credit for export at other hours. In
+  a sample of 18 Energex plans with time-varying feed-in, every plan with a gap also listed a 0 c
+  rate, so none was overstated.
+- **The feed-in credit can be understated** for a household whose export mostly earns a higher step or
+  time window.
+- This ADR replaces the CL1 and CL2 wording in ADR-0002, 0006, 0007, 0011, 0017 and 0018.
+
+## Alternatives considered
+
+- **Keep CL1 and CL2.** Two sets of fields for one price, and every screen shows both.
+- **Bill the supply charge once, whatever the circuit count.** Retailers charge per controlled load
+  tariff, so this would understate a two-circuit household.
+- **Let the user enter the circuit count for interval data.** The Register Mapping already says which
+  registers are controlled load. Deferred unless split meters turn out to be common.
+- **Keep $0 as free.** A plan without controlled load would rank ahead of plans that price it.
+- **Feed-in: keep 0.** It never overstates the credit, but it affected 18 of 179 sampled plans, all
+  with non-zero published rates.
+- **Feed-in: use an average or the first step.** Either can overstate the credit.

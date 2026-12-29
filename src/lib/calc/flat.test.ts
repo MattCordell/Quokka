@@ -47,9 +47,9 @@ function flatPlan(overrides: Partial<FlatPlan> = {}): FlatPlan {
     name: 'Test Plan',
     retailer: 'Test Co',
     type: 'flat_rate',
-    supply: { generalCentsPerDay: 100, cl1CentsPerDay: 5, cl2CentsPerDay: 3 },
+    supply: { generalCentsPerDay: 100, controlledLoadCentsPerDay: 5 },
     usage: { generalRateCentsPerKwh: 30 },
-    controlledLoad: { cl1RateCentsPerKwh: 20, cl2RateCentsPerKwh: 15 },
+    controlledLoad: { rateCentsPerKwh: 20 },
     feedInRateCentsPerKwh: 5,
     discounts: [],
     ...overrides,
@@ -59,24 +59,98 @@ function flatPlan(overrides: Partial<FlatPlan> = {}): FlatPlan {
 const period = { start: '2025-07-01', end: '2025-07-02' };
 
 describe('computeFlatBill', () => {
-  it('excludes an unmapped CL from supply and usage, distinct from a genuine $0 (ADR-0002)', () => {
+  it('excludes unmapped controlled load from supply and usage, not a $0 charge (ADR-0002)', () => {
     const usage = nmiData([
       register({ registerId: 'E1', days: [day({ values: [1, 1] })] }),
       register({ registerId: 'E3', nmiSuffix: 'E3', days: [day({ values: [1, 1] })] }),
     ]);
-    // CL2 is not in the mapping at all, even though the plan's cl2CentsPerDay (3) is nonzero.
+    // E3 is not mapped to Controlled Load, even though the plan's controlled load charges are set.
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', E3: 'CL1' },
+      registers: { E1: 'General', E3: 'Ignore' },
     };
-    const plan = flatPlan();
 
-    const bill = computeFlatBill(plan, usage, mapping, period);
+    const bill = computeFlatBill(flatPlan(), usage, mapping, period);
 
-    expect(bill.cl2Applicable).toBe(false);
-    expect(bill.cl2Cents).toBe(0);
-    // supply = general(100*2) + cl1(5*2, mapped) ; cl2's 3c/day never counted despite being set.
+    expect(bill.controlledLoadApplicable).toBe(false);
+    expect(bill.controlledLoadCircuits).toBe(0);
+    expect(bill.controlledLoadCents).toBe(0);
+    expect(bill.supplyCents).toBe(100 * 2);
+  });
+
+  // ADR-0019: supply charge x days x circuits, one circuit per mapped register.
+  it.each([
+    [0, { E1: 'General', E3: 'Ignore', E4: 'Ignore' }, 200, 0],
+    [1, { E1: 'General', E3: 'ControlledLoad', E4: 'Ignore' }, 210, 40],
+    [2, { E1: 'General', E3: 'ControlledLoad', E4: 'ControlledLoad' }, 220, 80],
+  ] as const)(
+    'bills the controlled load supply charge once per circuit (%i circuits)',
+    (circuits, registers, supplyCents, controlledLoadCents) => {
+      const usage = nmiData([
+        register({ registerId: 'E1', days: [day({ values: [1, 1] })] }),
+        register({ registerId: 'E3', nmiSuffix: 'E3', days: [day({ values: [1, 1] })] }),
+        register({ registerId: 'E4', nmiSuffix: 'E4', days: [day({ values: [1, 1] })] }),
+      ]);
+      const mapping: RegisterMapping = { nmi: '6407000000', registers };
+
+      const bill = computeFlatBill(flatPlan(), usage, mapping, period);
+
+      expect(bill.controlledLoadCircuits).toBe(circuits);
+      expect(bill.supplyCents).toBe(supplyCents);
+      expect(bill.controlledLoadCents).toBe(controlledLoadCents);
+    },
+  );
+
+  it('counts a register repeated in the file as one circuit', () => {
+    // A NEM12 file may open a second 200 block for the same register; each parses separately.
+    const usage = nmiData([
+      register({ registerId: 'E1', days: [day({ values: [1, 1] })] }),
+      register({ registerId: 'E3', nmiSuffix: 'E3', days: [day({ values: [1, 1] })] }),
+      register({
+        registerId: 'E3',
+        nmiSuffix: 'E3',
+        days: [day({ date: '20250702', values: [1, 1] })],
+      }),
+    ]);
+    const mapping: RegisterMapping = {
+      nmi: '6407000000',
+      registers: { E1: 'General', E3: 'ControlledLoad' },
+    };
+
+    const bill = computeFlatBill(flatPlan(), usage, mapping, period);
+
+    expect(bill.controlledLoadCircuits).toBe(1);
     expect(bill.supplyCents).toBe(100 * 2 + 5 * 2);
+    expect(bill.controlledLoadCents).toBe(4 * 20);
+  });
+
+  it.each([
+    ['a meter replaced before the period is not a second circuit', ['20250701'], 4 * 20],
+    ['a mapped circuit with a gap in its data still pays one supply charge', ['20250601'], 0],
+  ])('%s', (_name, newMeterDates, controlledLoadCents) => {
+    const usage = nmiData([
+      register({ registerId: 'E1', days: [day({ values: [1, 1] })] }),
+      register({
+        registerId: 'E2',
+        nmiSuffix: 'E2',
+        days: [day({ date: '20250531', values: [1, 1] })],
+      }),
+      register({
+        registerId: 'E3',
+        nmiSuffix: 'E3',
+        days: newMeterDates.map((date) => day({ date, values: [2, 2] })),
+      }),
+    ]);
+    const mapping: RegisterMapping = {
+      nmi: '6407000000',
+      registers: { E1: 'General', E2: 'ControlledLoad', E3: 'ControlledLoad' },
+    };
+
+    const bill = computeFlatBill(flatPlan(), usage, mapping, period);
+
+    expect(bill.controlledLoadCircuits).toBe(1);
+    expect(bill.supplyCents).toBe(100 * 2 + 5 * 2);
+    expect(bill.controlledLoadCents).toBe(controlledLoadCents);
   });
 
   it('allows a negative (net-credit) total, never clamped to $0 (ADR-0004)', () => {
@@ -89,7 +163,7 @@ describe('computeFlatBill', () => {
       registers: { E1: 'General', B1: 'Generation' },
     };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 10, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 10, controlledLoadCentsPerDay: 0 },
       feedInRateCentsPerKwh: 100,
     });
 
@@ -102,7 +176,7 @@ describe('computeFlatBill', () => {
     const usage = nmiData([register({ registerId: 'E1', days: [day({ values: [0.5, 0.2] })] })]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 0, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 0, controlledLoadCentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 3 },
       feedInRateCentsPerKwh: 0,
     });
@@ -117,7 +191,7 @@ describe('computeFlatBill', () => {
     const usage = nmiData([register({ registerId: 'E1', days: [day({ values: [5, 5] })] })]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 0, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 0, controlledLoadCentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 30 },
       feedInRateCentsPerKwh: 0,
     });
@@ -153,7 +227,7 @@ describe('computeFlatBill discounts', () => {
       registers: { E1: 'General', B1: 'Generation' },
     };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 100, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 100, controlledLoadCentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 10 },
       feedInRateCentsPerKwh: 10,
       discounts: [
@@ -182,12 +256,12 @@ describe('computeFlatBill discounts', () => {
     ]);
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', E3: 'CL1' },
+      registers: { E1: 'General', E3: 'ControlledLoad' },
     };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 0, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 0, controlledLoadCentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 10 },
-      controlledLoad: { cl1RateCentsPerKwh: 10, cl2RateCentsPerKwh: 0 },
+      controlledLoad: { rateCentsPerKwh: 10 },
       feedInRateCentsPerKwh: 0,
       discounts: [
         { id: 'd1', label: 'Usage only', kind: 'guaranteed', percent: 10, components: ['usage'] },
@@ -196,7 +270,7 @@ describe('computeFlatBill discounts', () => {
 
     const bill = computeFlatBill(plan, usage, mapping, period);
 
-    // general 200 + cl1 100 = 300 usage base; 10% = 30
+    // general 200 + controlled load 100 = 300 usage base; 10% = 30
     expect(bill.discountLines[0].baseCents).toBe(300);
     expect(bill.guaranteedDiscountCents).toBe(30);
   });
@@ -211,7 +285,7 @@ describe('computeFlatBill discounts', () => {
       registers: { E1: 'General', B1: 'Generation' },
     };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 10, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 10, controlledLoadCentsPerDay: 0 },
       feedInRateCentsPerKwh: 100,
       discounts: [{ id: 'd1', label: '', kind: 'guaranteed', percent: 10, components: ['supply'] }],
     });
@@ -226,7 +300,7 @@ describe('computeFlatBill discounts', () => {
     const usage = nmiData([register({ registerId: 'E1', days: [day({ values: [100, 0] })] })]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
     const plan = flatPlan({
-      supply: { generalCentsPerDay: 0, cl1CentsPerDay: 0, cl2CentsPerDay: 0 },
+      supply: { generalCentsPerDay: 0, controlledLoadCentsPerDay: 0 },
       usage: { generalRateCentsPerKwh: 1 },
       feedInRateCentsPerKwh: 0,
       discounts: [

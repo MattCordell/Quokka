@@ -1,5 +1,12 @@
 export { computeFlatBill, priceFlatBill } from './flat';
-export { computeTouBill, priceTouBill, aggregateGeneralWeek, parseWeekSlotKey } from './tou';
+export {
+  computeTouBill,
+  priceTouBill,
+  aggregateWeek,
+  needsControlledLoadWeek,
+  parseWeekSlotKey,
+} from './tou';
+export type { TimedCategory } from './tou';
 export { aggregateUsage } from './aggregate';
 export {
   daysInPeriod,
@@ -19,7 +26,7 @@ export {
   quarterMonthPeriods,
   resolveAnnualPeriod,
   scaleCategoryUsage,
-  scaleGeneralWeek,
+  scaleWeek,
   missingDaysOfWeek,
   describeExtrapolation,
   expectedDaysByDow,

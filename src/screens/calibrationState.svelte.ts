@@ -5,8 +5,8 @@ export interface CalibrationFormState {
   periodStart: string;
   periodEnd: string;
   generalKwh: number | null;
-  cl1Kwh: number | null;
-  cl2Kwh: number | null;
+  controlledLoadKwh: number | null;
+  controlledLoadCircuits: number | null;
   feedInKwh: number | null;
   actualDollars: number | null;
 }
@@ -17,8 +17,8 @@ function emptyForm(): CalibrationFormState {
     periodStart: '',
     periodEnd: '',
     generalKwh: null,
-    cl1Kwh: null,
-    cl2Kwh: null,
+    controlledLoadKwh: null,
+    controlledLoadCircuits: 1,
     feedInKwh: null,
     actualDollars: null,
   };

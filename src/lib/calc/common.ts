@@ -1,6 +1,6 @@
 import type { Plan } from '../plan/types';
 import type { DiscountBreakdown } from './discount';
-import type { BillTotals, CategoryUsage } from './types';
+import type { Bill, BandCharge, BillTotals, CategoryUsage } from './types';
 
 /**
  * The sole rounding site (ADR-0004): every Bill component stays full precision, and only the
@@ -28,38 +28,61 @@ export function resolveIntervalKwh(quality: string, value: number): number {
   return quality === 'N' ? 0 : value;
 }
 
+/** A $0 controlled load usage rate means the plan does not offer controlled load (ADR-0019). */
+export function usesRegularTariff(plan: Plan): boolean {
+  return plan.controlledLoad.rateCentsPerKwh === 0;
+}
+
+/** What controlled load usage costs on a plan's regular tariff; `bands` on a TOU plan only. */
+export interface RegularTariffCharge {
+  cents: number;
+  bands?: BandCharge[];
+}
+
 /**
- * Supply/CL1/CL2/solar pricing shared by every Plan type (they live on the common PlanBase
- * fields and don't depend on how General usage is priced). ADR-0002: a CLn charge (supply or
- * usage) counts only if a register is mapped to CLn.
+ * Supply/controlled load/solar pricing shared by every Plan type. Only the regular tariff depends
+ * on how General usage is priced, so the caller supplies it as `onRegularTariff`, called only
+ * when it is needed. ADR-0002: a controlled load charge (supply or usage) counts only if a
+ * register is mapped to Controlled Load. ADR-0019: the supply charge is billed once per circuit,
+ * and not at all on a plan that does not offer controlled load.
  */
 export function priceSupplyClSolar(
   plan: Plan,
   agg: CategoryUsage,
   days: number,
-): {
-  supplyCents: number;
-  cl1Applicable: boolean;
-  cl1Cents: number;
-  cl2Applicable: boolean;
-  cl2Cents: number;
-  solarCreditCents: number;
-} {
-  const cl1Applicable = agg.mappedCategories.CL1;
-  const cl2Applicable = agg.mappedCategories.CL2;
+  onRegularTariff: () => RegularTariffCharge,
+): Pick<
+  Bill,
+  | 'supplyCents'
+  | 'controlledLoadApplicable'
+  | 'controlledLoadCents'
+  | 'controlledLoadPricing'
+  | 'controlledLoadBands'
+  | 'controlledLoadCircuits'
+  | 'solarCreditCents'
+> {
+  const controlledLoadApplicable = agg.mappedCategories.ControlledLoad;
+  const controlledLoadCircuits = controlledLoadApplicable ? agg.controlledLoadCircuits : 0;
+  const regular = controlledLoadApplicable && usesRegularTariff(plan) ? onRegularTariff() : null;
 
   const supplyCents =
     plan.supply.generalCentsPerDay * days +
-    (cl1Applicable ? plan.supply.cl1CentsPerDay * days : 0) +
-    (cl2Applicable ? plan.supply.cl2CentsPerDay * days : 0);
+    (regular ? 0 : plan.supply.controlledLoadCentsPerDay * days * controlledLoadCircuits);
 
-  const cl1Cents = cl1Applicable
-    ? agg.kwhByCategory.CL1 * plan.controlledLoad.cl1RateCentsPerKwh
-    : 0;
-  const cl2Cents = cl2Applicable
-    ? agg.kwhByCategory.CL2 * plan.controlledLoad.cl2RateCentsPerKwh
-    : 0;
+  let controlledLoadCents = 0;
+  if (regular) controlledLoadCents = regular.cents;
+  else if (controlledLoadApplicable) {
+    controlledLoadCents = agg.kwhByCategory.ControlledLoad * plan.controlledLoad.rateCentsPerKwh;
+  }
   const solarCreditCents = agg.kwhByCategory.Generation * plan.feedInRateCentsPerKwh;
 
-  return { supplyCents, cl1Applicable, cl1Cents, cl2Applicable, cl2Cents, solarCreditCents };
+  return {
+    supplyCents,
+    controlledLoadApplicable,
+    controlledLoadCents,
+    controlledLoadPricing: regular ? 'regularTariff' : 'controlledLoadRate',
+    ...(regular?.bands ? { controlledLoadBands: regular.bands } : {}),
+    controlledLoadCircuits,
+    solarCreditCents,
+  };
 }
