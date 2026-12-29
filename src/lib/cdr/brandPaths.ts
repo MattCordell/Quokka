@@ -4,15 +4,23 @@
  */
 import table from './brand-paths.json';
 
-interface BrandPathRow {
+export interface Retailer {
+  /** First three characters of the retailer's plan IDs. */
   prefix: string;
   brandPath: string;
+  /** Display name; a brand path such as `sumo-power` is not fit to show users. */
+  name: string;
 }
 
-const rows: readonly BrandPathRow[] = table;
+const rows: readonly Retailer[] = table;
 
 /** Returns the brand path for a plan ID prefix (case-insensitive), or null if unknown. */
 export function lookupBrandPath(prefix: string): string | null {
   const wanted = prefix.toUpperCase();
   return rows.find((row) => row.prefix === wanted)?.brandPath ?? null;
+}
+
+/** Every retailer in the table, sorted by display name. */
+export function listRetailers(): Retailer[] {
+  return [...rows].sort((a, b) => a.name.localeCompare(b.name, 'en-AU'));
 }
