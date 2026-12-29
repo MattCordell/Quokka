@@ -222,8 +222,8 @@
       emePickerLink = null;
       // The panel for the plan in the form stays until this one replaces it.
       emePending = null;
-      // Keep anything else the user has typed in the box since.
-      if (emeInput === link) emeInput = '';
+      // Keep anything else the user has typed in the box since. A list import never came from it.
+      if (source !== 'plan-list' && emeInput === link) emeInput = '';
       // Checked after the request finishes, so edits made while it was in flight count too.
       if (formIsPristine()) applyEmeImport(result);
       else emePending = result;
