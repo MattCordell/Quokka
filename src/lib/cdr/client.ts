@@ -72,6 +72,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * A signal that aborts on the request timeout or when the caller cancels. Not `AbortSignal.any`:
+ * browsers the build still targets, such as Safari before 17.4, do not have it.
+ */
+function requestSignal(cancel?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  if (!cancel) return timeout;
+  const controller = new AbortController();
+  for (const source of [cancel, timeout]) {
+    if (source.aborted) controller.abort(source.reason);
+    else source.addEventListener('abort', () => controller.abort(source.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 /** One GET that returns a JSON object. `x-v` is the only header this client may send. */
 async function getJson(
   url: string,
@@ -79,13 +94,12 @@ async function getJson(
   fetchFn: FetchFn,
   signal?: AbortSignal,
 ): Promise<PlanDetailResult> {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetchFn(url, {
       method: 'GET',
       headers: { 'x-v': version },
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: requestSignal(signal),
     });
   } catch {
     return { ok: false, kind: 'network' };

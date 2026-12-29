@@ -229,6 +229,26 @@ describe('fetchPlanList', () => {
     expect(await fetchPlanList('origin', fn)).toEqual({ ok: false, kind: 'network' });
   });
 
+  it('works in a browser without AbortSignal.any', async () => {
+    const any = AbortSignal.any;
+    Reflect.set(AbortSignal, 'any', undefined);
+    try {
+      const fn = pagedStub((page) => jsonResponse(pageFixture(page)));
+      const result = await fetchPlanList('origin', fn, new AbortController().signal);
+      expect(result).toMatchObject({ ok: true });
+    } finally {
+      Reflect.set(AbortSignal, 'any', any);
+    }
+  });
+
+  it('starts a request already cancelled if the caller cancelled first', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fn = pagedStub((page) => jsonResponse(pageFixture(page)));
+    await fetchPlanList('origin', fn, controller.signal);
+    expect(fn.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+
   it('passes a cancellation on to the request', async () => {
     const controller = new AbortController();
     const fn = pagedStub((page) => jsonResponse(pageFixture(page)));
