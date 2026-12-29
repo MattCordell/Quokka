@@ -206,7 +206,7 @@
         return;
       }
       emePickerLink = null;
-      emeReview = null;
+      // The panel for the plan in the form stays until this one replaces it.
       emePending = null;
       // Keep anything else the user has typed in the box since.
       if (emeInput === link) emeInput = '';
@@ -223,6 +223,8 @@
     editingId = null;
     form = planToForm(imported.plan);
     emePending = null;
+    // A refusal shown since this plan arrived said the form was unchanged.
+    emeRefusal = null;
     emeReview = imported;
   }
 

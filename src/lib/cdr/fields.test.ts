@@ -437,6 +437,19 @@ describe('every CDS 1.36.0 plan detail field', () => {
     );
   });
 
+  // A guaranteed discount takes another branch from the conditional one above.
+  it.each(['description', 'category', 'endDate'])(
+    'shows the %s of a guaranteed discount',
+    (key) => {
+      const path = `electricityContract.discounts[].${key}`;
+      const body = discount('percentOfBill');
+      body.data.electricityContract.discounts[0].type = 'GUARANTEED';
+      const before = outcome(body);
+      set(body, path, path in VALUES ? VALUES[path] : 'changed');
+      expect(outcome(body)).not.toBe(before);
+    },
+  );
+
   it('has no descriptive entry that the CDS do not define, and a reason for each', () => {
     const schema = new Set([...PLAN_FIELDS, ...ELECTRICITY]);
     for (const [path, reason] of Object.entries(DESCRIPTIVE_FIELDS)) {

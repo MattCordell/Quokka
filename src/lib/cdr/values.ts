@@ -4,6 +4,9 @@
  */
 export type Rec = Record<string, unknown>;
 
+/** The end date the CDR uses for "no end". */
+export const OPEN_END_DATE = '9999-12-31';
+
 export function isRecord(value: unknown): value is Rec {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

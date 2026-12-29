@@ -859,7 +859,27 @@ describe('mapPlanDetail: controlled load', () => {
     expect(result.plan.controlledLoad).toEqual({ rateCentsPerKwh: 0 });
     expect(result.plan.supply.controlledLoadCentsPerDay).toBe(0);
     expect(result.notes).toEqual([UNUSABLE_CL_NOTE]);
-    expect(result.notImported).toEqual([`Controlled load "Hot water" (${reason})`]);
+    expect(result.notImported).toHaveLength(1);
+    expect(result.notImported[0]).toMatch(/^Controlled load "Hot water"[:(\s]/);
+    expect(result.notImported[0].endsWith(`(${reason})`)).toBe(true);
+  });
+
+  it('shows what a controlled load it cannot use charges, with GST as the CDS state it', () => {
+    const timeOfUse = {
+      displayName: 'Night',
+      rateBlockUType: 'timeOfUseRates',
+      timeOfUseRates: [
+        { displayName: 'Overnight', dailySupplyCharge: '0.0500', rates: [{ unitPrice: '0.1500' }] },
+      ],
+    };
+    const daily = cl('Hot water', '0.2000', '0.0500');
+    daily.singleRate.rates[0].measureUnit = 'DAYS';
+    const unreadable = cl('Pool', 'abc');
+    expect(mapOk(withControlledLoad([timeOfUse, daily, unreadable])).notImported).toEqual([
+      'Controlled load "Night": $0.1500 per kWh excl. GST, supply charge $0.0500 per day excl. GST (time-of-use rates)',
+      'Controlled load "Hot water": $0.2000 per DAYS excl. GST, supply charge $0.0500 per day excl. GST (not priced per kWh)',
+      'Controlled load "Pool": amount could not be read (the rate could not be read)',
+    ]);
   });
 
   it('still imports a usable controlled load beside an unusable one, and says one was left out', () => {
@@ -871,7 +891,9 @@ describe('mapPlanDetail: controlled load', () => {
       CL_NOTE(22, 5.5),
       'Another controlled load on this plan could not be used (see "Not imported"). If that one is yours, enter its rate and supply charge.',
     ]);
-    expect(result.notImported).toEqual(['Controlled load "Stepped" (stepped rates)']);
+    expect(result.notImported).toEqual([
+      'Controlled load "Stepped": $0.9000 per kWh excl. GST up to 10 kWh (stepped rates)',
+    ]);
   });
 
   it.each([
@@ -959,7 +981,7 @@ describe('mapPlanDetail: solar feed-in', () => {
     );
     expect(result.plan.feedInRateCentsPerKwh).toBe(5);
     expect(result.notImported).toEqual([
-      'Government solar feed-in tariff "Solar Bonus" (not added to the feed-in rate)',
+      'Government solar feed-in tariff "Solar Bonus": $0.4400 per kWh (not added to the feed-in rate)',
     ]);
   });
 
@@ -967,7 +989,7 @@ describe('mapPlanDetail: solar feed-in', () => {
     const result = mapOk(withFeedIn([fit('Solar Bonus', '0.4400', 'GOVERNMENT')]));
     expect(result.plan.feedInRateCentsPerKwh).toBe(0);
     expect(result.notImported).toEqual([
-      'Government solar feed-in tariff "Solar Bonus" (not added to the feed-in rate)',
+      'Government solar feed-in tariff "Solar Bonus": $0.4400 per kWh (not added to the feed-in rate)',
       FEED_IN_LEFT,
     ]);
   });
@@ -1000,8 +1022,8 @@ describe('mapPlanDetail: solar feed-in', () => {
       LOWEST(3, '"First units feed-in" 10 c/kWh up to 10 kWh; "Remaining feed-in" 3 c/kWh'),
     ]);
     expect(result.notImported).toEqual([
-      'Controlled load "Flexible hot water" (time-of-use rates)',
-      'Government solar feed-in tariff "Example government scheme" (not added to the feed-in rate)',
+      'Controlled load "Flexible hot water": $0.1500 per kWh excl. GST, supply charge $0.0500 per day excl. GST (time-of-use rates)',
+      'Government solar feed-in tariff "Example government scheme": $0.4400 per kWh (not added to the feed-in rate)',
       AREA,
     ]);
     expect(validatePlanShape(result.plan)).toEqual({ ok: true, issues: [] });
@@ -1098,7 +1120,10 @@ describe('mapPlanDetail: solar feed-in', () => {
     for (const entries of [[entry], [fit('Standard', '0.0600'), entry]]) {
       const result = mapOk(withFeedIn(entries));
       expect(result.plan.feedInRateCentsPerKwh).toBe(0);
-      expect(result.notImported).toEqual([`Solar feed-in tariff "Odd" (${reason})`, FEED_IN_LEFT]);
+      expect(result.notImported).toHaveLength(2);
+      expect(result.notImported[0]).toMatch(/^Solar feed-in tariff "Odd"[:(\s]/);
+      expect(result.notImported[0].endsWith(`(${reason})`)).toBe(true);
+      expect(result.notImported[1]).toBe(FEED_IN_LEFT);
     }
   });
 
@@ -1110,7 +1135,7 @@ describe('mapPlanDetail: solar feed-in', () => {
         entry.singleTariff.rates[0].volume = 10;
         return entry;
       },
-      '"Standard"',
+      '"Standard": $0.0500 per kWh up to 10 kWh',
     ],
     [
       'a time window with only a capped rate',
@@ -1120,7 +1145,7 @@ describe('mapPlanDetail: solar feed-in', () => {
         entry.timeVaryingTariffs[1].timeVariations = [{ days: ['TUE'] }];
         return entry;
       },
-      '"Solar (Window 1)", "Solar (Window 2)"',
+      '"Solar (Window 1)", "Solar (Window 2)": $0.0500 per kWh up to 10 kWh, $0.0800 per kWh',
     ],
   ])('leaves the rate at 0 for %s, whose excess has no price', (_name, make, names) => {
     const result = mapOk(withFeedIn([make()]));
@@ -1145,7 +1170,7 @@ describe('mapPlanDetail: solar feed-in', () => {
     const result = mapOk(withFeedIn([fit('Odd', '0.0500', 'NEIGHBOUR')]));
     expect(result.plan.feedInRateCentsPerKwh).toBe(0);
     expect(result.notImported).toEqual([
-      'Solar feed-in tariff "Odd" (payer not recognised)',
+      'Solar feed-in tariff "Odd": $0.0500 per kWh (payer not recognised)',
       FEED_IN_LEFT,
     ]);
   });
@@ -1207,6 +1232,12 @@ const CONDITIONAL_NOTE = (name: string, percent: number, ...details: string[]) =
     ...details,
     'If you will not qualify, remove it.',
   ].join(' ');
+const GUARANTEED_NOTE = (name: string, percent: number, ...details: string[]) =>
+  [
+    `The discount "${name}" (${percent}%) is published as guaranteed, so it counts in every total.`,
+    ...details,
+    'If it is limited or has a condition you will not meet, change or remove it.',
+  ].join(' ');
 const NO_CONDITION =
   "The plan does not say what the condition is. Check the retailer's plan documents.";
 
@@ -1231,6 +1262,11 @@ describe('mapPlanDetail: discounts', () => {
     expect(new Set(result.plan.discounts.map((d) => d.id)).size).toBe(2);
     expect(result.notes).toEqual([
       NO_CL_NOTE,
+      GUARANTEED_NOTE(
+        'Example guaranteed discount',
+        10,
+        'The plan says: "10% off the whole bill."',
+      ),
       CONDITIONAL_NOTE(
         'Example pay on time discount',
         5,
@@ -1302,7 +1338,7 @@ describe('mapPlanDetail: discounts', () => {
       const result = mapOk(withDiscounts([entry]));
       expect(result.plan.discounts).toEqual([]);
       expect(result.notImported).toEqual([
-        'Discount "D" (Quokka cannot tell whether it always applies)',
+        'Discount "D": 10% (Quokka cannot tell whether it always applies)',
       ]);
     },
   );
@@ -1332,6 +1368,22 @@ describe('mapPlanDetail: discounts', () => {
   it('says so when a conditional discount does not state its condition', () => {
     const result = mapOk(withDiscounts([discount('D', '0.03', { type: 'CONDITIONAL' })]));
     expect(result.notes).toContain(CONDITIONAL_NOTE('D', 3, NO_CONDITION));
+  });
+
+  it('quotes what limits a guaranteed discount, and says nothing when it publishes nothing', () => {
+    const entry = discount('D', '0.1');
+    expect(mapOk(withDiscounts([entry])).notes).toEqual([NO_CL_NOTE]);
+    entry.category = 'DIRECT_DEBIT';
+    entry.description = 'First 12 months only';
+    expect(mapOk(withDiscounts([entry])).notes).toEqual([
+      NO_CL_NOTE,
+      GUARANTEED_NOTE(
+        'D',
+        10,
+        'The condition is: pay by direct debit.',
+        'The plan says: "First 12 months only".',
+      ),
+    ]);
   });
 
   it('follows the type, not the category', () => {
@@ -1492,7 +1544,7 @@ describe('the review flags of an imported plan', () => {
     const result = imported();
     if (!result.ok) throw new Error(result.message);
     expect(texts(result.notImported)).toEqual([
-      'Controlled load "Example hot water" (stepped rates)',
+      'Controlled load "Example hot water": $0.1500 per kWh excl. GST up to 100 kWh, $0.2000 per kWh excl. GST (stepped rates)',
       'Discount "Example welcome credit" (a fixed amount of $50.00, which Quokka cannot apply)',
       'Fee "Late payment": $12.00, fixed fee (not included in bills)',
       'Fee "Credit card processing": 1.5% of the bill (not included in bills)',
@@ -1562,6 +1614,25 @@ describe('the review flags of an imported plan', () => {
     body.data.customerType = 'BUSINESS';
     expect(mapOk(body).notImported).toEqual([
       'Customer type: Business (the plan is not offered to households)',
+    ]);
+  });
+
+  it('reads the CDR open end date as no closing date', () => {
+    const body = minimalSingleRate();
+    for (const open of ['9999-12-31', '9999-12-31T00:00:00Z']) {
+      body.data.effectiveTo = open;
+      expect(mapOk(body).notImported).toEqual([]);
+    }
+  });
+
+  it('puts no unit after a price it cannot read', () => {
+    const body = minimalSingleRate();
+    const period = body.data.electricityContract.tariffPeriod[0];
+    period.singleRate.generalUnitPrice = 'abc';
+    period.demandCharges = [{ displayName: 'D', amount: 0.2 }];
+    expect(mapOk(body).notImported).toEqual([
+      'Demand charge "D": amount could not be read (Quokka cannot price demand charges)',
+      'General unit price: amount could not be read (it applies above an included amount, which Quokka cannot price)',
     ]);
   });
 

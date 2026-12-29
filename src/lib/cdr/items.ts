@@ -11,14 +11,33 @@ import {
   frequency,
   otherDetails,
   percentage,
+  priced,
   quoted,
+  recordList,
   textList,
   uniqueFlags,
   type FlagCategory,
   type ImportFlag,
 } from './flags';
-import { FIELD_DEMAND_CHARGE_AMOUNT, FIELD_GENERAL_UNIT_PRICE, gstWording } from './gst';
-import { entryList, entryName, isPresent, isRecord, readableText, type Rec } from './values';
+import {
+  FIELD_CL_DAILY_SUPPLY_CHARGE,
+  FIELD_CL_TOU_DAILY_SUPPLY_CHARGE,
+  FIELD_CL_TOU_UNIT_PRICE,
+  FIELD_CL_UNIT_PRICE,
+  FIELD_DEMAND_CHARGE_AMOUNT,
+  FIELD_FEED_IN_UNIT_PRICE,
+  FIELD_GENERAL_UNIT_PRICE,
+  gstWording,
+} from './gst';
+import {
+  OPEN_END_DATE,
+  entryList,
+  entryName,
+  isPresent,
+  isRecord,
+  readableText,
+  type Rec,
+} from './values';
 
 const CONTRACT = 'electricityContract';
 const NOT_IN_BILLS = 'not included in bills';
@@ -54,6 +73,47 @@ function itemise(value: unknown, spec: ItemSpec): ImportFlag[] {
     });
   });
   return [...items, ...uniqueFlags(other)];
+}
+
+/** The usage prices in one published rate block, each with its volume cap. */
+function usagePrices(block: Rec, field: string): string[] {
+  return recordList(block.rates).map((rate) => {
+    const published = readableText(rate.measureUnit);
+    const unit = published === '' || published === 'KWH' ? 'kWh' : published;
+    const price = priced(rate.unitPrice, `per ${unit}${gstWording(field)}`);
+    return isPresent(rate.volume) ? `${price} up to ${readableText(rate.volume)} kWh` : price;
+  });
+}
+
+/** What a controlled load that Quokka cannot use charges, as published. */
+export function controlledLoadPrices(entry: unknown): string[] {
+  if (!isRecord(entry)) return [];
+  const blocks = [
+    {
+      block: entry.singleRate,
+      unit: FIELD_CL_UNIT_PRICE,
+      supply: FIELD_CL_DAILY_SUPPLY_CHARGE,
+    },
+    ...recordList(entry.timeOfUseRates).map((block) => ({
+      block,
+      unit: FIELD_CL_TOU_UNIT_PRICE,
+      supply: FIELD_CL_TOU_DAILY_SUPPLY_CHARGE,
+    })),
+  ];
+  return blocks.flatMap(({ block, unit, supply }) => {
+    if (!isRecord(block)) return [];
+    const charge = priced(block.dailySupplyCharge, `per day${gstWording(supply)}`);
+    return [...usagePrices(block, unit), charge && `supply charge ${charge}`];
+  });
+}
+
+/** What a feed-in tariff that is not used pays, as published. */
+export function feedInPrices(entry: unknown): string[] {
+  if (!isRecord(entry)) return [];
+  const blocks = [entry.singleTariff, ...recordList(entry.timeVaryingTariffs)];
+  return blocks.flatMap((block) =>
+    isRecord(block) ? usagePrices(block, FIELD_FEED_IN_UNIT_PRICE) : [],
+  );
 }
 
 const FEE_TERMS: Readonly<Record<string, string>> = {
@@ -271,7 +331,8 @@ export function demandFlags(value: unknown): ImportFlag[] {
         .join(' to ');
       const days =
         textList(charge.days).join(' ') || (isPresent(charge.days) ? 'unreadable days' : '');
-      const price = amount && `${amount} per ${unit}${gstWording(FIELD_DEMAND_CHARGE_AMOUNT)}`;
+      const price =
+        amount && priced(charge.amount, `per ${unit}${gstWording(FIELD_DEMAND_CHARGE_AMOUNT)}`);
       return [
         price || (isPresent(charge.measureUnit) ? `priced per ${unit}` : ''),
         isPresent(charge.chargePeriod) ? `charged per ${demandPeriod(charge.chargePeriod)}` : '',
@@ -290,11 +351,10 @@ export function demandFlags(value: unknown): ImportFlag[] {
 
 export function generalUnitPriceFlags(value: unknown): ImportFlag[] {
   if (!isPresent(value)) return [];
-  const price = dollars(value);
   return [
     flag('stepped', {
       what: 'General unit price',
-      details: [`${price} per kWh${gstWording(FIELD_GENERAL_UNIT_PRICE)}`],
+      details: [priced(value, `per kWh${gstWording(FIELD_GENERAL_UNIT_PRICE)}`)],
       why: 'it applies above an included amount, which Quokka cannot price',
     }),
   ];
@@ -374,6 +434,8 @@ function areaFlags(geography: unknown): ImportFlag[] {
 export function availabilityFlags(data: Rec, contract: Rec): ImportFlag[] {
   const flags: ImportFlag[] = [];
   const { customerType, effectiveTo, geography } = data;
+  // The day is what matters; a value that is not a date and time is shown as published.
+  const closes = readableText(effectiveTo).replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1');
   if (isPresent(customerType) && customerType !== 'RESIDENTIAL') {
     flags.push(
       flag('availability', {
@@ -393,15 +455,11 @@ export function availabilityFlags(data: Rec, contract: Rec): ImportFlag[] {
       }),
     );
   }
-  if (isPresent(effectiveTo)) {
+  if (isPresent(effectiveTo) && closes !== OPEN_END_DATE) {
     flags.push(
       flag('availability', {
         what: 'Plan closes to new customers',
-        // The day is what matters; a value that is not a date and time is shown as published.
-        details: [
-          readableText(effectiveTo).replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1') ||
-            'date could not be read',
-        ],
+        details: [closes || 'date could not be read'],
       }),
     );
   }
