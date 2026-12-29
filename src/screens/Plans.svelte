@@ -19,10 +19,16 @@
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
-  import { importPlanFromEme, type EmeImportResult, type EmeRefusal } from '../lib/cdr';
+  import {
+    importPlanFromEme,
+    type BrandPathSource,
+    type EmeImportResult,
+    type EmeRefusal,
+  } from '../lib/cdr';
   import CoverageStrip from '../components/CoverageStrip.svelte';
   import ImportReviewPanel from '../components/ImportReviewPanel.svelte';
   import RetailerPicker from '../components/RetailerPicker.svelte';
+  import PlanPicker from '../components/PlanPicker.svelte';
 
   interface FormState {
     type: 'flat_rate' | 'time_of_use';
@@ -189,12 +195,18 @@
     await runEmeImport(emePickerLink, brandPath);
   }
 
-  async function runEmeImport(link: string, brandPath?: string) {
+  async function importFromList(planId: string, brandPath: string) {
+    if (emeBusy) return;
+    emePickerLink = null;
+    await runEmeImport(planId, brandPath, 'plan-list');
+  }
+
+  async function runEmeImport(link: string, brandPath?: string, source?: BrandPathSource) {
     emeBusy = true;
     emeError = null;
     emeRefusal = null;
     try {
-      const result = await importPlanFromEme(link, undefined, brandPath);
+      const result = await importPlanFromEme(link, undefined, brandPath, source);
       if (!result.ok) {
         if (result.kind === 'unsupported') {
           emeRefusal = result;
@@ -210,8 +222,8 @@
       emePickerLink = null;
       // The panel for the plan in the form stays until this one replaces it.
       emePending = null;
-      // Keep anything else the user has typed in the box since.
-      if (emeInput === link) emeInput = '';
+      // Keep anything else the user has typed in the box since. A list import never came from it.
+      if (source !== 'plan-list' && emeInput === link) emeInput = '';
       // Checked after the request finishes, so edits made while it was in flight count too.
       if (formIsPristine()) applyEmeImport(result);
       else emePending = result;
@@ -529,6 +541,8 @@
       Single-rate and time-of-use plans with the same rates all year. The plan opens in the form
       below for you to review. Nothing is saved until you create the plan.
     </p>
+
+    <PlanPicker busy={emeBusy} onchoose={importFromList} />
 
     <div aria-live="polite">
       {#if emeError}

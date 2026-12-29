@@ -185,3 +185,32 @@ describe('importPlanFromEme: the review panel', () => {
     expect(result.message).toContain('enter the plan manually');
   });
 });
+
+describe('importPlanFromEme from a plan list', () => {
+  // Typed text is upper-cased and checked; an ID the list gave must reach the gateway unchanged.
+  it.each(['ORI0000001mre1@EME', 'ORI-0000001.MRE1@EME'])(
+    'asks for the listed ID %s exactly as given',
+    async (planId) => {
+      const fetchFn = respond(new Response(fixtureText('single-rate-plan.json'), { status: 200 }));
+      const result = await importPlanFromEme(planId, fetchFn, 'origin', 'plan-list');
+      expect(result).toMatchObject({ ok: true });
+      expect(fetchFn.mock.calls[0][0]).toBe(
+        `https://cdr.energymadeeasy.gov.au/origin/cds-au/v1/energy/plans/${planId.replace('@', '%40')}`,
+      );
+    },
+  );
+
+  it('does not suggest a wrong retailer or link when the listed plan is gone', async () => {
+    const result = await importPlanFromEme(
+      'ORI0000001MRE1@EME',
+      async () => new Response('', { status: 404 }),
+      'origin',
+      'plan-list',
+    );
+    if (result.ok) throw new Error('expected a failure');
+    expect(result.message).toContain('lists plan ID ORI0000001MRE1 but has no details');
+    expect(result.message).not.toContain('different retailer');
+    expect(result.message).not.toContain('link');
+    expect(result.message).toContain('enter the plan manually');
+  });
+});

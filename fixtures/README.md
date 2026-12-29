@@ -42,6 +42,8 @@ NEM12 export during the design grilling (see [ADR-0001](../docs/adr/0001-tou-ban
 | `cdr/discounts-fixed-amount.json` | A discount that Quokka cannot represent (#78) | Fake plan ID `ORI0000009MRE1@EME`. One `fixedAmount` discount of **$100.00**. The plan still imports with no discounts, and the discount is listed as "not imported" with its amount |
 | `cdr/single-rate-many-flags.json` | A plan that imports with many flags (#81) | Fake plan ID `ORI0000010MRE1@EME`, `SINGLE_RATE_CONT_LOAD`. Imports at **27.5 c/kWh** and **110 c/day**, and flags demand charges, a stepped controlled load, a fixed-amount discount, an amount fee and a percentage fee, a metering charge, price variation, a one-year term, eligibility, area, meter type and closing date |
 | `cdr/refused-stepped-banded.json` | A plan refused for more than one reason (#81) | Fake plan ID `ORI0000011MRE1@EME`. Stepped usage rates and a banded daily supply charge, so the refusal must name both. Its fee and area are still flagged |
+| `cdr/plan-list-page-1.json` | Synthetic CDR Get Generic Plans response, page 1 of 2 (#80) | Fake plan IDs `ORI0000101MRE1` to `ORI0000107MRE1`. Three Energex plans share the name `Example Saver`; one Ergon plan. One `@VEC` plan, one business plan and one interstate (`Ausgrid`) plan must be filtered out. The `@VEC` plan is otherwise a Queensland plan, so only its suffix removes it |
+| `cdr/plan-list-page-2.json` | Page 2 of the same list | `ORI0000108MRE1` ended on 2025-12-15 and `ORI0000109MRE1` starts in 2099, so both are filtered out. `ORI0000110MRE1` covers both distributors; `ORI0000111MRE1` has no `customerType`, which the CDS define as open to all |
 
 ## The golden scenario (why the numbers are what they are)
 

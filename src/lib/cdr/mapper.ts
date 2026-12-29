@@ -339,6 +339,8 @@ function endDateNotes(entry: Rec, what: string): string[] {
 interface ControlledLoadMapResult {
   rateCentsPerKwh: number;
   supplyCentsPerDay: number;
+  /** The rate of each controlled load Quokka could use, in published order. */
+  usedRatesCentsPerKwh: number[];
   notes: string[];
   notImported: ImportFlag[];
 }
@@ -351,7 +353,7 @@ const CL_ON_REGULAR_TARIFF = 'controlled load usage will be priced on the regula
  * cheaper than it is. With none Quokka can use, both stay 0, which the calc engine reads as "not
  * offered".
  */
-function mapControlledLoad(value: unknown): ControlledLoadMapResult {
+export function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   const entries = entryList(value);
   const used: { name: string; rate: number; supply: number }[] = [];
   const notes = new Set<string>();
@@ -420,6 +422,7 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
     return {
       rateCentsPerKwh: 0,
       supplyCentsPerDay: 0,
+      usedRatesCentsPerKwh: [],
       notes: [note],
       notImported: uniqueFlags(notImported),
     };
@@ -448,6 +451,7 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   return {
     rateCentsPerKwh: rate,
     supplyCentsPerDay: supply,
+    usedRatesCentsPerKwh: used.map((u) => u.rate),
     notes: [...chosen, ...notes],
     notImported: uniqueFlags(notImported),
   };
