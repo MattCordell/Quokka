@@ -267,6 +267,11 @@
 
   let rankedRows = $derived(rankPlanBills(rows, rankBasis));
 
+  // What the cheapest plan saves against the next price up, on the basis in force. Null when there
+  // is no dearer plan: one plan, or every plan ties.
+  let savingCents = $derived(rankedRows.find((r) => r.deltaCents > 0)?.deltaCents ?? null);
+  let cheapestIsTied = $derived(rankedRows.filter((r) => r.isCheapest).length > 1);
+
   let controlledLoadApplicable = $derived(periodAgg?.agg.mappedCategories.ControlledLoad ?? false);
 
   // Suppressed under the same condition as the TOU rows above (missingDows non-empty): this
@@ -301,118 +306,130 @@
   });
 </script>
 
-<section>
-  <h2>Compare</h2>
-  <p>All rates are GST-inclusive.</p>
+<section class="stack loose">
+  <div>
+    <h2>Compare</h2>
+    <p class="note">All rates are GST-inclusive.</p>
+  </div>
 
   {#if nmis.length === 0}
-    <p role="alert">No usage data yet — import a NEM12 file on the Usage data tab first.</p>
+    <p class="empty" role="alert">
+      No usage data yet — import a NEM12 file on the Usage data tab first.
+    </p>
   {:else}
     {#if nmis.length > 1}
       <fieldset>
         <legend>Pick a property to compare</legend>
-        {#each nmis as nmi (nmi)}
-          <label>
-            <input
-              type="radio"
-              name="compare-nmi"
-              value={nmi}
-              checked={selectedNmi === nmi}
-              onchange={() => (selectedNmi = nmi)}
-            />
-            {nmi}
-          </label>
-        {/each}
+        <div class="options">
+          {#each nmis as nmi (nmi)}
+            <label class="option">
+              <input
+                type="radio"
+                name="compare-nmi"
+                value={nmi}
+                checked={selectedNmi === nmi}
+                onchange={() => (selectedNmi = nmi)}
+              />
+              {nmi}
+            </label>
+          {/each}
+        </div>
       </fieldset>
     {/if}
 
     {#if selectedNmi}
       {#if !usage}
-        <p role="alert">No usage data stored for {selectedNmi}.</p>
+        <p class="empty" role="alert">No usage data stored for {selectedNmi}.</p>
       {:else if !mapping}
-        <p role="alert">
+        <p class="empty" role="alert">
           Complete the Register Mapping for {selectedNmi} on the Usage data tab first.
         </p>
       {:else if flatPlans.length === 0 && touPlans.length === 0}
-        <p role="alert">Create a plan on the Plans tab first.</p>
+        <p class="empty" role="alert">Create a plan on the Plans tab first.</p>
       {:else if period}
-        <fieldset>
-          <legend>Billing period</legend>
-          <label class="inline">
-            <input
-              type="radio"
-              name="periodMode"
-              value="custom"
-              checked={periodMode === 'custom'}
-              onchange={() => selectPeriodMode('custom')}
-            />
-            Custom
-          </label>
-          <label class="inline">
-            <input
-              type="radio"
-              name="periodMode"
-              value="lastQuarter"
-              checked={periodMode === 'lastQuarter'}
-              disabled={!lastQuarterPeriod}
-              onchange={() => selectPeriodMode('lastQuarter')}
-            />
-            Last quarter
-          </label>
-          <label class="inline">
-            <input
-              type="radio"
-              name="periodMode"
-              value="annual"
-              checked={periodMode === 'annual'}
-              onchange={() => selectPeriodMode('annual')}
-            />
-            Annual
-          </label>
-        </fieldset>
-        {#if !lastQuarterPeriod}
-          <p class="note">
-            Last quarter needs 3 complete calendar months of data; this property doesn't have enough
-            yet.
-          </p>
-        {/if}
+        <div class="card stack">
+          <fieldset>
+            <legend>Billing period</legend>
+            <div class="options">
+              <label class="option">
+                <input
+                  type="radio"
+                  name="periodMode"
+                  value="custom"
+                  checked={periodMode === 'custom'}
+                  onchange={() => selectPeriodMode('custom')}
+                />
+                Custom
+              </label>
+              <label class="option">
+                <input
+                  type="radio"
+                  name="periodMode"
+                  value="lastQuarter"
+                  checked={periodMode === 'lastQuarter'}
+                  disabled={!lastQuarterPeriod}
+                  onchange={() => selectPeriodMode('lastQuarter')}
+                />
+                Last quarter
+              </label>
+              <label class="option">
+                <input
+                  type="radio"
+                  name="periodMode"
+                  value="annual"
+                  checked={periodMode === 'annual'}
+                  onchange={() => selectPeriodMode('annual')}
+                />
+                Annual
+              </label>
+            </div>
+          </fieldset>
+          {#if !lastQuarterPeriod}
+            <p class="note">
+              Last quarter needs 3 complete calendar months of data; this property doesn't have
+              enough yet.
+            </p>
+          {/if}
 
-        <!-- `|| null` (not just the raw value): clearing a date input via backspace fires
+          <!-- `|| null` (not just the raw value): clearing a date input via backspace fires
              onchange with '', which would otherwise bypass the ?? default above and feed an
              unparseable date into daysInPeriod. Editing either date directly always drops back to
              'custom' — a partial manual edit must never be read as a preset with a stale factor. -->
-        <div class="period">
-          <label>
-            Start
-            <input
-              type="date"
-              min={dataSpan?.start}
-              max={dataSpan?.end}
-              value={period.start}
-              onchange={(e) => {
-                startOverride = e.currentTarget.value || null;
-                periodMode = 'custom';
-              }}
-            />
-          </label>
-          <label>
-            End
-            <input
-              type="date"
-              min={dataSpan?.start}
-              max={dataSpan?.end}
-              value={period.end}
-              onchange={(e) => {
-                endOverride = e.currentTarget.value || null;
-                periodMode = 'custom';
-              }}
-            />
-          </label>
+          <div class="field-row period">
+            <label class="field">
+              Start
+              <input
+                type="date"
+                min={dataSpan?.start}
+                max={dataSpan?.end}
+                value={period.start}
+                onchange={(e) => {
+                  startOverride = e.currentTarget.value || null;
+                  periodMode = 'custom';
+                }}
+              />
+            </label>
+            <label class="field">
+              End
+              <input
+                type="date"
+                min={dataSpan?.start}
+                max={dataSpan?.end}
+                value={period.end}
+                onchange={(e) => {
+                  endOverride = e.currentTarget.value || null;
+                  periodMode = 'custom';
+                }}
+              />
+            </label>
+          </div>
+
+          {#if !periodValid}
+            <p class="error" role="alert">The start date must not be after the end date.</p>
+          {/if}
         </div>
 
-        {#if !periodValid}
-          <p class="error" role="alert">The start date must not be after the end date.</p>
-        {:else if periodAgg}
+        {#if periodValid && periodAgg}
           <p class="note">
             Billing {period.start} to {period.end} ({periodAgg.days} day{periodAgg.days === 1
               ? ''
@@ -485,14 +502,14 @@
           {/if}
 
           {#if invalidTouPlans.length > 0}
-            <p role="alert">
+            <p class="banner" role="alert">
               {invalidTouPlans.length} time-of-use plan{invalidTouPlans.length === 1 ? '' : 's'}
               {invalidTouPlans.length === 1 ? "isn't" : "aren't"} shown here — Band Coverage is invalid.
               Fix on the Plans tab: {invalidTouPlans.map((p) => p.name).join(', ')}.
             </p>
           {/if}
           {#if periodAgg.general.error}
-            <p role="alert">
+            <p class="banner" role="alert">
               Time-of-use plans can't be priced for this property's data: {periodAgg.general.error}
             </p>
           {/if}
@@ -507,17 +524,19 @@
 
           <fieldset>
             <legend>Rank by</legend>
-            <label class="inline">
-              <input type="radio" name="rankBasis" value="bestCase" bind:group={rankBasis} />
-              Best-case total
-            </label>
-            <label class="inline">
-              <input type="radio" name="rankBasis" value="guaranteed" bind:group={rankBasis} />
-              Guaranteed total
-            </label>
+            <div class="options">
+              <label class="option">
+                <input type="radio" name="rankBasis" value="bestCase" bind:group={rankBasis} />
+                Best-case total
+              </label>
+              <label class="option">
+                <input type="radio" name="rankBasis" value="guaranteed" bind:group={rankBasis} />
+                Guaranteed total
+              </label>
+            </div>
           </fieldset>
 
-          <p class="basis-statement">
+          <p>
             {#if rankBasis === 'bestCase'}
               Ranked by <strong>best-case total</strong>. Best case assumes every conditional
               discount (e.g. pay-on-time) is met. The guaranteed total — what you pay if you miss
@@ -532,16 +551,45 @@
           <ol class="ranking">
             {#each rankedRows as { plan, bill, rank, isCheapest, deltaCents } (plan.id)}
               <li>
-                <article class="bill" class:cheapest={isCheapest}>
-                  <h3>
-                    <span class="rank">#{rank}</span>
-                    {plan.name} <span class="retailer">({plan.retailer})</span>
-                    {#if isCheapest}<span class="cheapest-tag">Cheapest</span>{/if}
-                    {#if bill.extrapolation}
-                      <span class="estimated-tag">Estimated</span>
+                <article class="card bill" class:cheapest={isCheapest}>
+                  <div class="stack headline">
+                    <h3>
+                      <span class="rank">#{rank}</span>
+                      {plan.name} <span class="retailer">({plan.retailer})</span>
+                      {#if isCheapest}<span class="tag cheapest-tag">Cheapest</span>{/if}
+                      {#if bill.extrapolation}
+                        <span class="tag estimated-tag">Estimated</span>
+                      {/if}
+                    </h3>
+                    <dl class="totals">
+                      <dt class="total-label" class:emphasis={rankBasis === 'guaranteed'}>
+                        Guaranteed total
+                      </dt>
+                      <dd class="total" class:emphasis={rankBasis === 'guaranteed'}>
+                        {formatCents(bill.guaranteedTotalCents)}
+                      </dd>
+                      <dt class="total-label" class:emphasis={rankBasis === 'bestCase'}>
+                        Best-case total
+                      </dt>
+                      <dd class="total" class:emphasis={rankBasis === 'bestCase'}>
+                        {formatCents(bill.bestCaseTotalCents)}
+                      </dd>
+                    </dl>
+                    {#if isCheapest}
+                      {#if savingCents !== null}
+                        <p class="saving">
+                          {#if cheapestIsTied}
+                            Tied for cheapest: {formatCents(savingCents)} less than the next dearer plan
+                          {:else}
+                            Saves {formatCents(savingCents)} against the next cheapest plan
+                          {/if}
+                        </p>
+                      {/if}
+                    {:else}
+                      <p class="delta">+{formatCents(deltaCents)} vs cheapest</p>
                     {/if}
-                  </h3>
-                  <dl>
+                  </div>
+                  <dl class="breakdown">
                     <dt>Supply</dt>
                     <dd>{formatCents(bill.supplyCents)}</dd>
 
@@ -607,92 +655,80 @@
                         </ul>
                       </dd>
                     {/if}
-
-                    <dt class="total-label" class:emphasis={rankBasis === 'guaranteed'}>
-                      Guaranteed total
-                    </dt>
-                    <dd class="total" class:emphasis={rankBasis === 'guaranteed'}>
-                      {formatCents(bill.guaranteedTotalCents)}
-                    </dd>
-                    <dt class="total-label" class:emphasis={rankBasis === 'bestCase'}>
-                      Best-case total
-                    </dt>
-                    <dd class="total" class:emphasis={rankBasis === 'bestCase'}>
-                      {formatCents(bill.bestCaseTotalCents)}
-                    </dd>
                   </dl>
-                  {#if !isCheapest}
-                    <p class="delta">+{formatCents(deltaCents)} vs cheapest</p>
-                  {/if}
                 </article>
               </li>
             {/each}
           </ol>
 
-          <fieldset>
-            <legend>Usage shape</legend>
-            <label class="inline">
-              <input type="radio" name="shapeView" value="hourOfDay" bind:group={shapeView} />
-              kWh by hour of day
-            </label>
-            <label class="inline">
-              <input
-                type="radio"
-                name="shapeView"
-                value="band"
-                bind:group={shapeView}
-                disabled={touRows.length === 0}
-              />
-              % of general usage per TOU band
-            </label>
-          </fieldset>
+          <div class="card stack">
+            <fieldset>
+              <legend>Usage shape</legend>
+              <div class="options">
+                <label class="option">
+                  <input type="radio" name="shapeView" value="hourOfDay" bind:group={shapeView} />
+                  kWh by hour of day
+                </label>
+                <label class="option">
+                  <input
+                    type="radio"
+                    name="shapeView"
+                    value="band"
+                    bind:group={shapeView}
+                    disabled={touRows.length === 0}
+                  />
+                  % of general usage per TOU band
+                </label>
+              </div>
+            </fieldset>
 
-          {#if shapeView === 'hourOfDay'}
-            {#if periodAgg.general.error}
-              <p class="note">Usage shape chart unavailable: {periodAgg.general.error}</p>
-            {:else if periodAgg.general.missingDows.length > 0}
-              <p class="note">
-                Usage shape chart unavailable: no General data for {periodAgg.general.missingDows.join(
-                  ', ',
-                )} in the sampled period, so an annual hour-of-day projection would be incomplete.
-              </p>
-            {:else}
+            {#if shapeView === 'hourOfDay'}
+              {#if periodAgg.general.error}
+                <p class="note">Usage shape chart unavailable: {periodAgg.general.error}</p>
+              {:else if periodAgg.general.missingDows.length > 0}
+                <p class="note">
+                  Usage shape chart unavailable: no General data for {periodAgg.general.missingDows.join(
+                    ', ',
+                  )} in the sampled period, so an annual hour-of-day projection would be incomplete.
+                </p>
+              {:else}
+                <UsageShapeChart
+                  data={hourOfDayData}
+                  format={(v) => `${v.toFixed(1)} kWh`}
+                  valueLabel={periodAgg.extrapolation
+                    ? 'General kWh (estimated annual)'
+                    : 'General kWh'}
+                  categoryLabel="Hour of day"
+                  tickEvery={3}
+                />
+              {/if}
+            {:else if touRows.length > 0}
+              <label class="field tou-plan">
+                TOU plan
+                <select
+                  value={effectiveTouPlanId}
+                  onchange={(e) => (selectedTouPlanId = e.currentTarget.value)}
+                >
+                  {#each touRows as { plan } (plan.id)}
+                    <option value={plan.id}>{plan.name}</option>
+                  {/each}
+                </select>
+              </label>
               <UsageShapeChart
-                data={hourOfDayData}
-                format={(v) => `${v.toFixed(1)} kWh`}
-                valueLabel={periodAgg.extrapolation
-                  ? 'General kWh (estimated annual)'
-                  : 'General kWh'}
-                categoryLabel="Hour of day"
-                tickEvery={3}
+                data={bandSharePercent}
+                format={(v) => `${v.toFixed(1)}%`}
+                valueLabel="% of general usage"
+                categoryLabel="TOU band"
               />
-            {/if}
-          {:else if touRows.length > 0}
-            <label>
-              TOU plan
-              <select
-                value={effectiveTouPlanId}
-                onchange={(e) => (selectedTouPlanId = e.currentTarget.value)}
-              >
-                {#each touRows as { plan } (plan.id)}
-                  <option value={plan.id}>{plan.name}</option>
-                {/each}
-              </select>
-            </label>
-            <UsageShapeChart
-              data={bandSharePercent}
-              format={(v) => `${v.toFixed(1)}%`}
-              valueLabel="% of general usage"
-              categoryLabel="TOU band"
-            />
-          {:else}
-            <!-- A disabled radio doesn't reset shapeView on its own — e.g. narrowing the period
+            {:else}
+              <!-- A disabled radio doesn't reset shapeView on its own — e.g. narrowing the period
                  or switching property can drop touRows to zero while 'band' is still selected. -->
-            <p class="note">
-              No priceable time-of-use plan is available to show band share for this property and
-              period.
-            </p>
-          {/if}
+              <p class="note">
+                No priceable time-of-use plan is available to show band share for this property and
+                period.
+              </p>
+            {/if}
+          </div>
         {/if}
       {/if}
     {/if}
@@ -700,116 +736,92 @@
 </section>
 
 <style>
-  .error {
-    color: #b00020;
-  }
-
-  .note {
-    color: #666;
-    font-size: 0.875rem;
-  }
-
-  .banner {
-    background: #f5a62322;
-    border: 1px solid #f5a62366;
-    border-radius: 4px;
-    padding: 0.75rem 1rem;
-    max-width: 40rem;
-  }
-
   .period {
-    display: flex;
-    gap: 1.5rem;
-    margin: 1rem 0;
+    max-width: var(--width-form);
   }
 
-  fieldset {
-    margin-top: 1rem;
-  }
-
-  label.inline {
-    display: inline-block;
-    margin-right: 1rem;
-  }
-
-  .basis-statement {
-    max-width: 40rem;
+  .tou-plan {
+    max-width: 20rem;
   }
 
   ol.ranking {
-    list-style: none;
-    margin: 1rem 0 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
+    list-style: none;
   }
 
   .bill {
-    border: 1px solid #8886;
-    border-radius: 4px;
-    padding: 1rem;
-    max-width: 24rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
   }
 
   .bill.cheapest {
-    font-weight: 600;
-    background: #27ae6022;
-    box-shadow: inset 3px 0 0 0 #27ae60;
+    border: 2px solid var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
+  .headline {
+    align-content: start;
+    gap: var(--space-3);
   }
 
   h3 {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
 
-  .rank {
-    color: #666;
-    font-weight: normal;
-  }
-
-  .cheapest-tag,
-  .estimated-tag {
-    font-weight: 600;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-
-  /* Translucent border + background over `color: inherit`, matching NonActualReadsBadge.svelte's
-     and .banner's technique — composites correctly under `color-scheme: light dark` with no
-     prefers-color-scheme block, unlike a hardcoded text color which can drop below WCAG AA
-     contrast against a dark-mode card background. */
-  .estimated-tag {
-    color: inherit;
-    background: #f5a62333;
-    border: 1px solid #f5a62388;
-    border-radius: 0.25rem;
-    padding: 0.05rem 0.4rem;
+  .rank,
+  .retailer {
+    color: var(--color-muted);
+    font-weight: 400;
   }
 
   .retailer {
-    color: #666;
-    font-weight: normal;
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
+  }
+
+  .tag {
+    display: inline-block;
+    margin-left: var(--space-1);
+    padding: 0 var(--space-2);
+    border: 1px solid;
+    border-radius: var(--radius-pill);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .cheapest-tag {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .estimated-tag {
+    border-color: var(--color-warning);
+    background: var(--color-warning-soft);
   }
 
   dl {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.25rem 1rem;
-    margin: 0.5rem 0 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    align-content: start;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
   }
 
   dt {
-    color: #666;
+    color: var(--color-muted);
   }
 
   dd {
     margin: 0;
     text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 
   dd.sub-wrap {
@@ -818,28 +830,59 @@
   }
 
   ul.sub {
-    margin: 0.125rem 0 0;
-    padding-left: 1.25rem;
-    color: #666;
-    font-size: 0.875rem;
+    margin: 0;
+    padding-left: var(--space-5);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
   }
 
-  .total-label {
-    font-weight: bold;
-    color: inherit;
-  }
-
+  /* The total the list is ranked by leads; the other stays in view beside its label. */
   .total {
-    font-weight: bold;
+    font-weight: 600;
   }
 
-  .emphasis {
-    font-size: 1.1em;
+  .total-label.emphasis {
+    color: var(--color-text);
+    font-weight: 600;
+  }
+
+  .total.emphasis {
+    font-size: var(--text-xl);
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .cheapest .total.emphasis {
+    font-size: var(--text-2xl);
+  }
+
+  .saving {
+    color: var(--color-accent-strong);
+    font-size: var(--text-lg);
+    font-weight: 700;
   }
 
   .delta {
-    margin: 0.5rem 0 0;
-    color: #666;
-    font-size: 0.875rem;
+    color: var(--color-muted);
+    font-weight: 600;
+  }
+
+  .breakdown {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* Wide enough for the totals and the breakdown side by side. */
+  @media (min-width: 48rem) {
+    .bill {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-6);
+    }
+
+    .breakdown {
+      padding: 0 0 0 var(--space-6);
+      border-top: 0;
+      border-left: 1px solid var(--color-border);
+    }
   }
 </style>
