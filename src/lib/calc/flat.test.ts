@@ -124,6 +124,35 @@ describe('computeFlatBill', () => {
     expect(bill.controlledLoadCents).toBe(4 * 20);
   });
 
+  it.each([
+    ['a meter replaced before the period is not a second circuit', ['20250701'], 4 * 20],
+    ['a mapped circuit with a gap in its data still pays one supply charge', ['20250601'], 0],
+  ])('%s', (_name, newMeterDates, controlledLoadCents) => {
+    const usage = nmiData([
+      register({ registerId: 'E1', days: [day({ values: [1, 1] })] }),
+      register({
+        registerId: 'E2',
+        nmiSuffix: 'E2',
+        days: [day({ date: '20250531', values: [1, 1] })],
+      }),
+      register({
+        registerId: 'E3',
+        nmiSuffix: 'E3',
+        days: newMeterDates.map((date) => day({ date, values: [2, 2] })),
+      }),
+    ]);
+    const mapping: RegisterMapping = {
+      nmi: '6407000000',
+      registers: { E1: 'General', E2: 'ControlledLoad', E3: 'ControlledLoad' },
+    };
+
+    const bill = computeFlatBill(flatPlan(), usage, mapping, period);
+
+    expect(bill.controlledLoadCircuits).toBe(1);
+    expect(bill.supplyCents).toBe(100 * 2 + 5 * 2);
+    expect(bill.controlledLoadCents).toBe(controlledLoadCents);
+  });
+
   it('allows a negative (net-credit) total, never clamped to $0 (ADR-0004)', () => {
     const usage = nmiData([
       register({ registerId: 'E1', days: [day({ values: [0, 0] })] }),

@@ -23,8 +23,10 @@ made it look cheaper than it is. A plan with several feed-in rates imported 0.
 and one daily supply charge, and a Bill has one controlled load line.
 
 **Circuits.** Each register mapped to Controlled Load is one circuit, identified by its register ID.
-The kWh of all circuits are summed and priced at the one rate. The daily supply charge is billed
-**once per circuit**: `charge x days x circuits`. The Bill shows the count when it is more than one.
+Only registers with data in the period are counted, but never fewer than one: a gap in the data does
+not remove the supply charge of a mapped circuit. The kWh of all circuits are summed and priced at
+the one rate. The daily supply charge is billed **once per circuit**: `charge x days x circuits`. The
+Bill shows the count when it is more than one.
 Manual bill entry has a "number of controlled load circuits" input (a whole number, default 1).
 
 **A $0 usage rate means "not offered".** That usage is billed on the regular tariff: the general rate
@@ -62,7 +64,8 @@ single tariffs, or the time-varying ones that cover the same hours. Government t
 - **Two registers on one old category** now pay two supply charges. A household with two registers
   both mapped to CL1 paid one before.
 - **A split or replaced meter counts twice.** A circuit split over two registers, or a meter replaced
-  under a new register ID, is charged once per register. The count on the Bill is the clue.
+  under a new register ID inside the period, is charged once per register. The count on the Bill is
+  the clue.
 - **Coverage gaps can be hidden.** Missing days are counted per category. A gap in one circuit no
   longer shows if the other has data that day, and Annual can then under-project it. Two General
   registers already behave this way.
