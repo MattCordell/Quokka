@@ -16,8 +16,11 @@ export const CDS_VERSION = '1.36.0';
 /** AU GST rate, 10%. */
 export const GST_MULTIPLIER = 1.1;
 
-/** 'as-published' = no GST is added, whatever the CDS say; the row's source says why. */
-export type GstTreatment = 'exclusive' | 'inclusive' | 'as-published';
+/**
+ * 'as-published' = no GST is added, whatever the CDS say; the row's source says why.
+ * 'not-applicable' = the field is not a money amount, so there is nothing to convert.
+ */
+export type GstTreatment = 'exclusive' | 'inclusive' | 'as-published' | 'not-applicable';
 
 export interface GstRow {
   /** Path of the field in a Get Generic Plan Detail response, relative to `data`. */
@@ -42,6 +45,16 @@ export const FIELD_FEED_IN_UNIT_PRICE =
   'electricityContract.solarFeedInTariff[].singleTariff.rates[].unitPrice';
 export const FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE =
   'electricityContract.solarFeedInTariff[].timeVaryingTariffs[].rates[].unitPrice';
+
+export const FIELD_DISCOUNT_PERCENT_OF_BILL_RATE =
+  'electricityContract.discounts[].percentOfBill.rate';
+export const FIELD_DISCOUNT_PERCENT_OF_USE_RATE =
+  'electricityContract.discounts[].percentOfUse.rate';
+export const FIELD_DISCOUNT_FIXED_AMOUNT = 'electricityContract.discounts[].fixedAmount.amount';
+export const FIELD_DISCOUNT_THRESHOLD_RATE =
+  'electricityContract.discounts[].percentOverThreshold.rate';
+export const FIELD_DISCOUNT_THRESHOLD_USAGE_AMOUNT =
+  'electricityContract.discounts[].percentOverThreshold.usageAmount';
 
 export const GST_MAPPING: readonly GstRow[] = [
   {
@@ -93,6 +106,41 @@ export const GST_MAPPING: readonly GstRow[] = [
     source:
       'EnergyPlanSolarFeedInTariffV3_timeVaryingTariffs.rates items are EnergyPlanSolarFeedInTariffV3_singleTariff_rates, so unitPrice reads: "Unit price of usage per measure unit (exclusive of GST)." Departure (#91): used as published, for the same reason as the single-tariff feed-in row.',
   },
+  {
+    cdrField: FIELD_DISCOUNT_PERCENT_OF_BILL_RATE,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDiscounts_percentOfBill.rate: "The rate of the discount applied to the bill amount." A proportion, so the same discount applies to GST-inclusive charges (#78).',
+  },
+  {
+    cdrField: FIELD_DISCOUNT_PERCENT_OF_USE_RATE,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDiscounts_percentOfUse.rate: "The rate of the discount applied to the _usageamount_." A proportion, so the same discount applies to GST-inclusive charges (#78).',
+  },
+  {
+    cdrField: FIELD_DISCOUNT_FIXED_AMOUNT,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDiscounts_fixedAmount.amount: "The amount of the discount." The CDS do not mention GST. The amount appears only in the "not imported" text, never in a bill (#78).',
+  },
+  {
+    cdrField: FIELD_DISCOUNT_THRESHOLD_RATE,
+    gstTreatment: 'not-applicable',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDiscounts_percentOverThreshold.rate: "The rate of the discount over the usage amount." A proportion, shown only in the "not imported" text (#78).',
+  },
+  {
+    cdrField: FIELD_DISCOUNT_THRESHOLD_USAGE_AMOUNT,
+    gstTreatment: 'as-published',
+    cdsVersion: CDS_VERSION,
+    source:
+      'EnergyPlanDiscounts_percentOverThreshold.usageAmount: "The usage amount threshold above which the discount applies." The CDS do not mention GST or give a unit. It appears only in the "not imported" text (#78).',
+  },
 ];
 
 /**
@@ -106,6 +154,9 @@ export const GST_MAPPING: readonly GstRow[] = [
 export function dollarsToInclusiveCents(cdrField: string, dollars: number): number {
   const row = GST_MAPPING.find((r) => r.cdrField === cdrField);
   if (!row) throw new Error(`No GST mapping row for CDR field ${cdrField}`);
+  if (row.gstTreatment === 'not-applicable') {
+    throw new Error(`CDR field ${cdrField} is not a dollar amount`);
+  }
   const inclusiveDollars = row.gstTreatment === 'exclusive' ? dollars * GST_MULTIPLIER : dollars;
   return Number((inclusiveDollars * 100).toPrecision(12));
 }

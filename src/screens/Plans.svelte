@@ -693,7 +693,7 @@
               type="number"
               min="0"
               max="100"
-              step="0.01"
+              step="any"
               bind:value={discount.percent}
               required
             />
