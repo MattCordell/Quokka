@@ -229,16 +229,19 @@ export async function fetchPlanList(
   const first = await readAllPages(brandPath, PLAN_LIST_PAGE_SIZE, fetchFn, signal);
   if (!first.ok) return first;
   addByPlanId(plans, first.plans);
+  let counted = first.totalRecords;
 
-  if (plans.size < first.totalRecords) {
+  if (plans.size < counted) {
     const second = await readAllPages(brandPath, PLAN_LIST_RETRY_PAGE_SIZE, fetchFn, signal);
     if (!second.ok) return second;
     addByPlanId(plans, second.plans);
+    // A plan can be published between the two readings.
+    counted = Math.max(counted, second.totalRecords);
   }
 
   return {
     ok: true,
     plans: [...plans.values()],
-    missing: Math.max(0, first.totalRecords - plans.size),
+    missing: Math.max(0, counted - plans.size),
   };
 }
