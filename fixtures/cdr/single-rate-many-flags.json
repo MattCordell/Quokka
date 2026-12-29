@@ -1,0 +1,91 @@
+{
+  "data": {
+    "planId": "ORI0000010MRE1@EME",
+    "effectiveFrom": "2025-07-01T00:00:00Z",
+    "effectiveTo": "2027-06-30T00:00:00Z",
+    "lastUpdated": "2025-07-01T00:00:00Z",
+    "displayName": "Example Many Flags Saver",
+    "type": "MARKET",
+    "fuelType": "ELECTRICITY",
+    "brand": "example-retailer",
+    "brandName": "Example Retailer",
+    "customerType": "RESIDENTIAL",
+    "geography": {
+      "distributors": ["ENERGEX"],
+      "includedPostcodes": ["4000"]
+    },
+    "meteringCharges": [
+      {
+        "displayName": "Example meter charge",
+        "minimumValue": "20.00",
+        "maximumValue": "40.00",
+        "period": "P1Y"
+      }
+    ],
+    "electricityContract": {
+      "pricingModel": "SINGLE_RATE_CONT_LOAD",
+      "isFixed": false,
+      "variation": "Synthetic prices may change after 30 days' notice.",
+      "termType": "1_YEAR",
+      "timeZone": "AEST",
+      "paymentOption": ["DIRECT_DEBIT"],
+      "billFrequency": ["P1M"],
+      "meterTypes": ["Type 4"],
+      "tariffPeriod": [
+        {
+          "displayName": "Usage",
+          "startDate": "07-01",
+          "endDate": "06-30",
+          "rateBlockUType": "singleRate",
+          "dailySupplyChargeType": "SINGLE",
+          "dailySupplyCharge": "1.0000",
+          "singleRate": {
+            "displayName": "Usage",
+            "period": "P1Y",
+            "rates": [{ "unitPrice": "0.2500" }]
+          },
+          "demandCharges": [
+            {
+              "displayName": "Example summer demand",
+              "amount": "0.1500",
+              "measureUnit": "KW",
+              "startTime": "16:00",
+              "endTime": "21:00",
+              "days": ["MON", "TUE", "WED", "THU", "FRI"],
+              "measurementPeriod": "DAY",
+              "chargePeriod": "MONTH"
+            }
+          ]
+        }
+      ],
+      "controlledLoad": [
+        {
+          "displayName": "Example hot water",
+          "rateBlockUType": "singleRate",
+          "singleRate": {
+            "displayName": "Controlled load",
+            "rates": [{ "unitPrice": "0.1500", "volume": 100 }, { "unitPrice": "0.2000" }]
+          }
+        }
+      ],
+      "discounts": [
+        {
+          "displayName": "Example welcome credit",
+          "type": "CONDITIONAL",
+          "category": "OTHER",
+          "methodUType": "fixedAmount",
+          "fixedAmount": { "amount": "50.00" }
+        }
+      ],
+      "fees": [
+        { "type": "LATE_PAYMENT", "term": "FIXED", "amount": "12.00" },
+        { "type": "CC_PROCESSING", "term": "PERCENT_OF_BILL", "rate": "0.0150" }
+      ],
+      "eligibility": [{ "type": "SENIOR_CARD", "information": "Synthetic seniors rule." }]
+    }
+  },
+  "links": {
+    "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans/ORI0000010MRE1%40EME"
+  },
+  "meta": {}
+}
