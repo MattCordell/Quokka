@@ -18,7 +18,7 @@ import {
   type TouBand,
   type TouDay,
 } from './types';
-import { analyzeCoverage, isInclusiveEnd, normalizeInclusiveEnd } from './coverage';
+import { analyzeCoverage, normalizeInclusiveWindow } from './coverage';
 import { migratePlan, type ControlledLoadMerge } from './migrate';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -372,14 +372,21 @@ function buildCandidate(
     }
   } else if (plan.type === 'time_of_use') {
     const touBands = plan.touBands.map((band, i) => {
-      if (!isInclusiveEnd(band.endTime, intervalMinutes)) return band;
-      const normalised = normalizeInclusiveEnd(band.endTime, intervalMinutes);
+      const { startTime, endTime, fullDay } = normalizeInclusiveWindow(
+        band.startTime,
+        band.endTime,
+        intervalMinutes,
+      );
+      if (!fullDay && endTime === band.endTime) return band;
+      const name = band.label || `Band ${i + 1}`;
       issues.push({
         type: 'inclusive-end-normalised',
         planIndex: sourceIndex,
-        message: `${band.label || `Band ${i + 1}`}: inclusive end "${band.endTime}" normalised to exclusive "${normalised}".`,
+        message: fullDay
+          ? `${name}: "${band.startTime}" to "${band.endTime}" means all day, so it was imported as "${startTime}" to "${endTime}".`
+          : `${name}: inclusive end "${band.endTime}" normalised to exclusive "${endTime}".`,
       });
-      return { ...band, endTime: normalised };
+      return { ...band, startTime, endTime };
     });
     plan = { ...plan, touBands };
 

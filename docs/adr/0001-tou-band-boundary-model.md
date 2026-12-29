@@ -22,6 +22,7 @@ Model every TOU band time span as a **half-open interval `[start_time, end_time)
 
 - The coverage/gap/overlap validator is exact and cheap (finite set of weekly slots), no floating-point time math.
 - Existing/imported plans expressed with inclusive ends (`20:59`, and future CDR imports) must be normalised to exclusive ends (`21:00`) on entry — a documented import transform, not a silent reinterpretation.
+- An inclusive end one minute before the start (`21:00`–`20:59`) means all day. Changing only the end would give a zero-length band, so the import stores `00:00`–`24:00` and says so (#85). `days` does not change, because a band that wraps midnight covers both ends of the same day. Equal stored times still cover nothing.
 - A band boundary that doesn't align to the interval length is a hard validation error, not a rounding fudge. If a retailer ever publishes a boundary off the interval grid, we revisit.
 - Assignment is by the interval's slot, independent of the interval-ending/beginning labelling question (tracked separately) — that question only shifts the whole series by one slot, it does not change this model.
 
