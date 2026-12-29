@@ -48,11 +48,10 @@ time-varying), the CDR import fills in the lowest, which may be 0, and lists eve
 The rate stays 0 when the lowest cannot be known:
 
 - any retailer rate is unreadable or not priced per kWh, or
-- every step of a stepped feed-in has a volume cap, so units above the cap have no published price, or
-- every rate in one time window has a volume cap, for the same reason.
+- every step of a price has a volume cap, so units above the cap have no published price.
 
-Single tariffs are judged together, because a stepped feed-in is published as one tariff per step.
-Government tariffs stay excluded.
+A stepped feed-in is published as one tariff per step, so steps are gathered across tariffs: all the
+single tariffs, or the time-varying ones that cover the same hours. Government tariffs stay excluded.
 
 ## Consequences
 
@@ -68,6 +67,10 @@ Government tariffs stay excluded.
 - **The upgrade is one-way.** An older build cannot read version 2 data.
 - **A saved plan is not told apart.** Quokka does not say on screen that a saved plan's two values
   were reduced to one. A plan-file import does say so.
+- **Time windows are not checked for gaps.** A time-varying feed-in that lists only some hours
+  imports as its lowest listed rate, which would overstate the credit for export at other hours. In
+  a sample of 18 Energex plans with time-varying feed-in, every plan with a gap also listed a 0 c
+  rate, so none was overstated.
 - **The feed-in credit can be understated** for a household whose export mostly earns a higher step or
   time window.
 - This ADR replaces the CL1 and CL2 wording in ADR-0002, 0006, 0007, 0011, 0017 and 0018.

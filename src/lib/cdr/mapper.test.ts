@@ -938,6 +938,30 @@ describe('mapPlanDetail: solar feed-in', () => {
     expect(result.notes).toEqual([NO_CL_NOTE, LOWEST(8, '"Solar (Window 1)" 8 c/kWh')]);
   });
 
+  it('reads two time-varying tariffs on the same hours as steps of one price', () => {
+    const first = timeVarying('Solar', '0.1000');
+    first.timeVaryingTariffs[0].rates[0].volume = 30;
+    const rest = timeVarying('Solar', '0.0600');
+
+    const result = mapOk(withFeedIn([first, rest]));
+
+    expect(result.plan.feedInRateCentsPerKwh).toBe(6);
+    expect(result.notImported).toEqual([]);
+    expect(result.notes).toEqual([
+      NO_CL_NOTE,
+      LOWEST(6, '"Solar (Window 1)" 10 c/kWh up to 30 kWh; "Solar (Window 1)" 6 c/kWh'),
+    ]);
+  });
+
+  it('does not let an uncapped rate at other hours stand in for a capped one', () => {
+    const capped = timeVarying('Solar', '0.1000');
+    capped.timeVaryingTariffs[0].rates[0].volume = 30;
+    const otherHours = timeVarying('Solar', '0.0600');
+    otherHours.timeVaryingTariffs[0].timeVariations = [{ days: ['TUE'] }];
+
+    expect(mapOk(withFeedIn([capped, otherHours])).plan.feedInRateCentsPerKwh).toBe(0);
+  });
+
   it('still keeps government tariffs out of the lowest rate', () => {
     const result = mapOk(
       withFeedIn([
@@ -982,6 +1006,7 @@ describe('mapPlanDetail: solar feed-in', () => {
       () => {
         const entry = timeVarying('Solar', '0.0500', '0.0800');
         entry.timeVaryingTariffs[0].rates[0].volume = 10;
+        entry.timeVaryingTariffs[1].timeVariations = [{ days: ['TUE'] }];
         return entry;
       },
       '"Solar (Window 1)", "Solar (Window 2)"',
