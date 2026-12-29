@@ -6,7 +6,7 @@
 import type { Plan } from '../plan/types';
 import { isKnownBrandPath, lookupBrandPath } from './brandPaths';
 import { fetchPlanDetail, type FetchFn } from './client';
-import { parsePlanLink } from './link';
+import { listedPlanLink, parsePlanLink } from './link';
 import { mapPlanDetail } from './mapper';
 
 export type ImportFailureKind =
@@ -31,7 +31,7 @@ export type BrandPathSource = 'retailer-picker' | 'plan-list';
 /**
  * `chosenBrandPath` is the retailer the user picked, either after the prefix lookup failed or to
  * list that retailer's plans; it replaces the lookup. It goes into the request URL, so only a
- * brand path from the table is accepted.
+ * brand path from the table is accepted. From a plan list, `input` is the listed plan ID.
  */
 export async function importPlanFromEme(
   input: string,
@@ -39,7 +39,10 @@ export async function importPlanFromEme(
   chosenBrandPath?: string,
   source: BrandPathSource = 'retailer-picker',
 ): Promise<EmeImportResult> {
-  const parsed = parsePlanLink(input);
+  const parsed =
+    source === 'plan-list'
+      ? ({ ok: true, link: listedPlanLink(input) } as const)
+      : parsePlanLink(input);
   if (!parsed.ok)
     return { ok: false, kind: 'invalid-link', message: `${parsed.message} ${MANUAL}` };
   const { link } = parsed;

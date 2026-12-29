@@ -50,6 +50,19 @@ function extractRawId(input: string): string | null {
   return trimmed;
 }
 
+function linkFor(emeId: string, cdrPlanId: string): ParsedPlanLink {
+  return { emeId, prefix: emeId.slice(0, PREFIX_LENGTH), cdrPlanId };
+}
+
+/**
+ * The link for an ID taken from a retailer's plan list. It is the gateway's own ID, not typed
+ * text, so it is kept exactly: `parsePlanLink` would change or refuse some of what a list can hold.
+ */
+export function listedPlanLink(cdrPlanId: string): ParsedPlanLink {
+  const emeId = cdrPlanId.endsWith(SUFFIX) ? cdrPlanId.slice(0, -SUFFIX.length) : cdrPlanId;
+  return linkFor(emeId, cdrPlanId);
+}
+
 /** Normalised CDR plan ID for a bare id or an EME link. */
 export function parsePlanLink(input: string): ParseLinkResult {
   const failure = {
@@ -66,8 +79,5 @@ export function parsePlanLink(input: string): ParseLinkResult {
   if (id.endsWith(SUFFIX)) id = id.slice(0, -SUFFIX.length);
   if (!ID_PATTERN.test(id)) return failure;
 
-  return {
-    ok: true,
-    link: { emeId: id, prefix: id.slice(0, PREFIX_LENGTH), cdrPlanId: `${id}${SUFFIX}` },
-  };
+  return { ok: true, link: linkFor(id, `${id}${SUFFIX}`) };
 }
