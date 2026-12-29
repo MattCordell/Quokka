@@ -13,6 +13,7 @@ import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
   FIELD_DAILY_SUPPLY_CHARGE,
+  FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE,
   FIELD_FEED_IN_UNIT_PRICE,
   FIELD_SINGLE_RATE_UNIT_PRICE,
   FIELD_TOU_UNIT_PRICE,
@@ -168,9 +169,16 @@ const KNOWN_FEED_IN_KEYS = new Set([
   'scheme',
   'payerType',
   'tariffUType',
-  'singleTariff',
 ]);
 const KNOWN_SINGLE_TARIFF_KEYS = new Set(['period', 'rates']);
+// The time windows are not read: the lowest rate is used whenever it applies (ADR-0019).
+const KNOWN_TIME_VARYING_KEYS = new Set([
+  'type',
+  'displayName',
+  'period',
+  'rates',
+  'timeVariations',
+]);
 const COVERAGE_INTERVAL_MINUTES = 30;
 /** The end date the CDR uses for "no end". */
 const OPEN_END_DATE = '9999-12-31';
@@ -394,10 +402,13 @@ interface ControlledLoadMapResult {
   notImported: string[];
 }
 
+const CL_ON_REGULAR_TARIFF = 'controlled load usage will be priced on the regular tariff';
+
 /**
- * One rate and one supply charge for both CL1 and CL2 (#77): retailers' CL1 and CL2 prices
- * barely differ, and one value is right whichever circuit the household has mapped. If they do
- * differ the higher is used, so the plan never looks cheaper than it is.
+ * One controlled load rate and supply charge (#77, ADR-0019). Where a plan publishes several that
+ * differ (usually one tariff per circuit) the higher of each is used, so the plan never looks
+ * cheaper than it is. With none Quokka can use, both stay 0, which the calc engine reads as "not
+ * offered".
  */
 function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   const entries = entryList(value);
@@ -455,16 +466,24 @@ function mapControlledLoad(value: unknown): ControlledLoadMapResult {
   }
 
   if (used.length === 0) {
-    if (entries.length > 0) {
-      notImported.add('Controlled load rates and supply charges (CL1 and CL2 left at 0)');
-    }
-    return { rateCentsPerKwh: 0, supplyCentsPerDay: 0, notes: [], notImported: [...notImported] };
+    const note =
+      entries.length === 0
+        ? `This plan lists no controlled load, so ${CL_ON_REGULAR_TARIFF}.`
+        : `Quokka could not use this plan's controlled load (see "Not imported"), so ${CL_ON_REGULAR_TARIFF}. If you know its rate and supply charge, enter them.`;
+    return {
+      rateCentsPerKwh: 0,
+      supplyCentsPerDay: 0,
+      notes: [note],
+      notImported: [...notImported],
+    };
   }
 
   const rate = Math.max(...used.map((u) => u.rate));
   const supply = Math.max(...used.map((u) => u.supply));
   const chosen = [
-    `One controlled load rate (${rate} c/kWh) and supply charge (${supply} c/day) were used for both CL1 and CL2. If your current bill shows two different controlled load tariffs, check these values and edit them.`,
+    rate === 0
+      ? `This plan publishes a controlled load rate of 0, which Quokka reads as not offered, so ${CL_ON_REGULAR_TARIFF}.`
+      : `A controlled load rate of ${rate} c/kWh and supply charge of ${supply} c/day were filled in. The supply charge is billed once for each controlled load circuit. If your current bill shows a different controlled load tariff, check these values and edit them.`,
   ];
   if (used.some((u) => u.rate !== rate || u.supply !== supply)) {
     const published = used
@@ -493,10 +512,101 @@ interface FeedInMapResult {
   notImported: string[];
 }
 
+/** One published feed-in price. `volume` is the cap on a step of a stepped tariff. */
+interface FeedInRate {
+  unitPrice: number;
+  cents: number;
+  volume: unknown;
+}
+
+/** The rates of a single tariff, or of one time window of a time-varying tariff. */
+interface FeedInPriceList {
+  name: string;
+  timeVarying: boolean;
+  rates: FeedInRate[];
+}
+
+type FeedInEntryResult =
+  { ok: true; lists: FeedInPriceList[]; otherDetails: string[] } | { ok: false; reason: string };
+
+function readFeedInRates(
+  value: unknown,
+  field: string,
+  other: string[],
+): { ok: true; rates: FeedInRate[] } | { ok: false; reason: string } {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(isRecord)) {
+    return { ok: false, reason: 'the rate could not be read' };
+  }
+  const rates: FeedInRate[] = [];
+  for (const rate of value as Rec[]) {
+    if (isPresent(rate.measureUnit) && rate.measureUnit !== 'KWH') {
+      return { ok: false, reason: 'not priced per kWh' };
+    }
+    const unitPrice = parseAmount(rate.unitPrice);
+    if (unitPrice === null) return { ok: false, reason: 'the rate could not be read' };
+    other.push(...otherDetails(rate, KNOWN_RATE_KEYS, 'solar feed-in rate'));
+    rates.push({
+      unitPrice,
+      cents: dollarsToInclusiveCents(field, unitPrice),
+      volume: rate.volume,
+    });
+  }
+  return { ok: true, rates };
+}
+
+function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
+  const notRecognised: FeedInEntryResult = { ok: false, reason: 'rate structure not recognised' };
+  const lists: FeedInPriceList[] = [];
+  const other: string[] = [];
+  const known = (block: string) => new Set([...KNOWN_FEED_IN_KEYS, block]);
+
+  if (entry.tariffUType === 'singleTariff') {
+    const tariff = entry.singleTariff;
+    if (!isRecord(tariff)) return notRecognised;
+    other.push(...otherDetails(entry, known('singleTariff'), 'solar feed-in'));
+    other.push(...otherDetails(tariff, KNOWN_SINGLE_TARIFF_KEYS, 'solar feed-in single tariff'));
+    const read = readFeedInRates(tariff.rates, FIELD_FEED_IN_UNIT_PRICE, other);
+    if (!read.ok) return read;
+    lists.push({ name, timeVarying: false, rates: read.rates });
+  } else if (entry.tariffUType === 'timeVaryingTariffs') {
+    const windows = entry.timeVaryingTariffs;
+    if (!Array.isArray(windows) || windows.length === 0 || !windows.every(isRecord)) {
+      return notRecognised;
+    }
+    other.push(...otherDetails(entry, known('timeVaryingTariffs'), 'solar feed-in'));
+    for (const [index, window] of (windows as Rec[]).entries()) {
+      other.push(
+        ...otherDetails(window, KNOWN_TIME_VARYING_KEYS, 'solar feed-in time-varying tariff'),
+      );
+      const read = readFeedInRates(window.rates, FIELD_FEED_IN_TIME_VARYING_UNIT_PRICE, other);
+      if (!read.ok) return read;
+      const windowName = entryName(window, String(window.type ?? `window ${index + 1}`));
+      lists.push({ name: `${name} (${windowName})`, timeVarying: true, rates: read.rates });
+    }
+  } else {
+    return notRecognised;
+  }
+  return { ok: true, lists, otherDetails: other };
+}
+
 /**
- * The retailer's feed-in rate, when it is one flat rate (#77). Stepped feed-in is published as
- * two retailer tariffs, so more than one is never merged or picked from. A government scheme is
- * paid separately and does not block the retailer's rate.
+ * Units above a volume cap have no published price, so a price list whose every rate is capped
+ * leaves the lowest rate unknown. The single tariffs are judged together, because a stepped
+ * feed-in is published as one tariff per step; each time window is judged on its own.
+ */
+function hasUnpricedUnits(lists: FeedInPriceList[]): boolean {
+  const allCapped = (rates: FeedInRate[]) => rates.every((r) => isPresent(r.volume));
+  const steps = lists.filter((l) => !l.timeVarying).flatMap((l) => l.rates);
+  return (
+    (steps.length > 0 && allCapped(steps)) || lists.some((l) => l.timeVarying && allCapped(l.rates))
+  );
+}
+
+/**
+ * The retailer's feed-in rate. Where there is more than one rate (stepped or time-varying) the
+ * lowest is used, so the solar credit is never overstated (ADR-0019). If any rate is unreadable
+ * the lowest is unknown, so the rate stays 0. A government scheme is paid separately and does not
+ * block the retailer's rate.
  */
 function mapFeedIn(value: unknown): FeedInMapResult {
   const entries = entryList(value);
@@ -520,41 +630,49 @@ function mapFeedIn(value: unknown): FeedInMapResult {
     if (entries.length > 0) notImported.add('Solar feed-in tariff (feed-in rate left at 0)');
     return { rateCentsPerKwh: 0, notes: [], notImported: [...notImported] };
   };
-  const refuse = (name: string, reason: string): FeedInMapResult => {
-    notImported.add(`Solar feed-in tariff "${name}" (${reason})`);
-    return none();
-  };
-
   if (retailer.length === 0) return none();
-  if (retailer.length > 1) {
-    const names = retailer.map((r) => `"${r.name}"`).join(', ');
+
+  const lists: FeedInPriceList[] = [];
+  const other: string[] = [];
+  let unreadable = false;
+  for (const { entry, name } of retailer) {
+    const read = readFeedInEntry(entry, name);
+    if (read.ok) {
+      lists.push(...read.lists);
+      other.push(...read.otherDetails);
+    } else {
+      notImported.add(`Solar feed-in tariff "${name}" (${read.reason})`);
+      unreadable = true;
+    }
+  }
+  if (unreadable) return none();
+  if (hasUnpricedUnits(lists)) {
+    const names = lists.map((l) => `"${l.name}"`).join(', ');
     notImported.add(
-      `${retailer.length} retailer solar feed-in tariffs, such as stepped or time-varying rates (${names})`,
+      `Solar feed-in tariff ${names} (only capped rates, so the price above the cap is unknown)`,
     );
     return none();
   }
 
-  const { entry, name } = retailer[0];
-  if (entry.tariffUType === 'timeVaryingTariffs') return refuse(name, 'time-varying rates');
-  const singleTariff = entry.singleTariff;
-  if (entry.tariffUType !== 'singleTariff' || !isRecord(singleTariff)) {
-    return refuse(name, 'rate structure not recognised');
+  for (const detail of other) notImported.add(detail);
+  const rates = lists.flatMap((list) => list.rates.map((rate) => ({ ...rate, list })));
+  const lowest = Math.min(...rates.map((r) => r.cents));
+  const notes = new Set<string>();
+  if (rates.length > 1 || rates[0].list.timeVarying) {
+    const published = rates
+      .map((r) => {
+        const cap = isPresent(r.volume) ? ` up to ${String(r.volume)} kWh` : '';
+        return `"${r.list.name}" ${r.cents} c/kWh${cap}`;
+      })
+      .join('; ');
+    notes.add(
+      `This plan's feed-in is stepped or time-varying, so the lowest published rate (${lowest} c/kWh) was filled in, to avoid overstating the solar credit. Published: ${published}.`,
+    );
   }
-  const price = parseSinglePrice(singleTariff.rates);
-  if (!price.ok) return refuse(name, price.reason);
-
-  for (const detail of [
-    ...otherDetails(entry, KNOWN_FEED_IN_KEYS, 'solar feed-in'),
-    ...otherDetails(singleTariff, KNOWN_SINGLE_TARIFF_KEYS, 'solar feed-in single tariff'),
-    ...otherDetails(price.rate, KNOWN_RATE_KEYS, 'solar feed-in rate'),
-  ]) {
-    notImported.add(detail);
+  for (const { entry, name } of retailer) {
+    for (const note of endDateNotes(entry, `The feed-in rate "${name}"`)) notes.add(note);
   }
-  return {
-    rateCentsPerKwh: dollarsToInclusiveCents(FIELD_FEED_IN_UNIT_PRICE, price.unitPrice),
-    notes: endDateNotes(entry, `The feed-in rate "${name}"`),
-    notImported: [...notImported],
-  };
+  return { rateCentsPerKwh: lowest, notes: [...notes], notImported: [...notImported] };
 }
 
 export function mapPlanDetail(body: unknown): MapResult {
