@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeTouBill, priceTouBill, aggregateGeneralWeek } from './tou';
+import { computeTouBill, priceTouBill, aggregateWeek } from './tou';
 import { aggregateUsage } from './aggregate';
 import { daysInPeriod } from './period';
 import { CalcError } from './types';
@@ -144,7 +144,7 @@ describe('priceTouBill / computeTouBill', () => {
 
     const viaCompute = computeTouBill(plan, usage, mapping, period);
     const agg = aggregateUsage(usage, mapping, period);
-    const { week: generalWeek } = aggregateGeneralWeek(usage, mapping, period);
+    const { week: generalWeek } = aggregateWeek(usage, mapping, period, 'General');
     const days = daysInPeriod(period);
     const viaPrice = priceTouBill(plan, agg, generalWeek, days, period);
 
@@ -200,7 +200,7 @@ describe('priceTouBill / computeTouBill', () => {
     ]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
 
-    expect(() => aggregateGeneralWeek(usage, mapping, period)).toThrow(CalcError);
+    expect(() => aggregateWeek(usage, mapping, period, 'General')).toThrow(CalcError);
   });
 
   it('throws CalcError for an interval length that is <= 30 min but does not divide it evenly', () => {
@@ -215,7 +215,7 @@ describe('priceTouBill / computeTouBill', () => {
     ]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
 
-    expect(() => aggregateGeneralWeek(usage, mapping, period)).toThrow(CalcError);
+    expect(() => aggregateWeek(usage, mapping, period, 'General')).toThrow(CalcError);
   });
 
   it('throws CalcError when a slot has no covering band, rather than understating the bill', () => {
@@ -252,7 +252,7 @@ describe('priceTouBill / computeTouBill', () => {
     const usage = nmiData([register()]);
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
     const agg = aggregateUsage(usage, mapping, period);
-    const { week: generalWeek } = aggregateGeneralWeek(usage, mapping, period);
+    const { week: generalWeek } = aggregateWeek(usage, mapping, period, 'General');
     const plan = touPlan([PEAK, OFFPEAK_WEEKDAY]);
 
     expect(priceTouBill(plan, agg, generalWeek, 1, period).extrapolation).toBeNull();
@@ -264,12 +264,12 @@ describe('priceTouBill / computeTouBill', () => {
   });
 });
 
-describe('aggregateGeneralWeek — daysByDow', () => {
+describe('aggregateWeek — daysByDow', () => {
   it('counts one distinct date per day of the week it falls on', () => {
     const usage = nmiData([register()]); // single Tuesday
     const mapping: RegisterMapping = { nmi: '6407000000', registers: { E1: 'General' } };
 
-    const { daysByDow } = aggregateGeneralWeek(usage, mapping, period);
+    const { daysByDow } = aggregateWeek(usage, mapping, period, 'General');
 
     expect(daysByDow.TUE).toBe(1);
     expect(daysByDow.MON).toBe(0);
@@ -286,7 +286,7 @@ describe('aggregateGeneralWeek — daysByDow', () => {
       registers: { E1: 'General', E2: 'General' },
     };
 
-    expect(aggregateGeneralWeek(usage, mapping, period).daysByDow.TUE).toBe(1);
+    expect(aggregateWeek(usage, mapping, period, 'General').daysByDow.TUE).toBe(1);
   });
 
   it('excludes a non-General register and an out-of-period day', () => {
@@ -303,7 +303,7 @@ describe('aggregateGeneralWeek — daysByDow', () => {
       registers: { E1: 'General', E3: 'ControlledLoad' },
     };
 
-    const { daysByDow } = aggregateGeneralWeek(usage, mapping, period);
+    const { daysByDow } = aggregateWeek(usage, mapping, period, 'General');
 
     expect(daysByDow.TUE).toBe(1);
     expect(daysByDow.SAT).toBe(0);

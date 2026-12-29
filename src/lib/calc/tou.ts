@@ -5,7 +5,7 @@ import { formatTime, parseTime, slotInBand } from '../plan/coverage';
 import { CalcError, type Bill, type BandCharge, type CategoryUsage, type Period } from './types';
 import { daysInPeriod, dayInPeriod, dayOfWeek } from './period';
 import { aggregateUsage } from './aggregate';
-import { finalizeBill, priceSupplyClSolar, resolveIntervalKwh } from './common';
+import { finalizeBill, priceSupplyClSolar, resolveIntervalKwh, usesRegularTariff } from './common';
 import { priceDiscounts } from './discount';
 
 // Matches the fixed grid Band Coverage is validated against (plan/coverage.ts's default
@@ -25,13 +25,16 @@ export function parseWeekSlotKey(key: string): { day: TouDay; minute: number } {
   return { day: day as TouDay, minute: Number(minute) };
 }
 
+/** The categories a TOU plan can price by time of day. */
+export type TimedCategory = 'General' | 'ControlledLoad';
+
 /**
- * A plan-independent weekly profile of General kWh, keyed by `${TouDay}|${startMinute}` (the
- * interval's own day-of-week and minute-of-day), plus the distinct in-period dates behind it,
- * bucketed by day-of-week (deduped across General registers, matching the `week` map's own
- * dedup). Registers mapped to General are summed (ADR-0011); `quality === 'N'` zeroes that
+ * A plan-independent weekly profile of one category's kWh, keyed by `${TouDay}|${startMinute}`
+ * (the interval's own day-of-week and minute-of-day), plus the distinct in-period dates behind it,
+ * bucketed by day-of-week (deduped across that category's registers, matching the `week` map's own
+ * dedup). Registers mapped to the category are summed (ADR-0011); `quality === 'N'` zeroes that
  * interval, matching aggregateUsage's rule. `daysByDow` is the actual sample size behind each
- * day-of-week's slice of `week` — annual extrapolation (ADR-0006, `scaleGeneralWeek`) needs it
+ * day-of-week's slice of `week` — annual extrapolation (ADR-0006, `scaleWeek`) needs it
  * per-day-of-week rather than as one combined day count, because a short or unevenly-distributed
  * sample doesn't represent every weekday/weekend day equally (e.g. a 2-day sample covering only a
  * Tuesday and a Wednesday has zero data for the other five days of the week — no scaling factor
@@ -39,11 +42,15 @@ export function parseWeekSlotKey(key: string): { day: TouDay; minute: number } {
  * (rather than two separate functions each re-walking the same data) so multiple TOU plans can be
  * priced against the same profile (mirrors the aggregate-once/price-many split aggregateUsage
  * already gives flat plans).
+ *
+ * The Controlled Load profile is only needed for a plan that prices it on the regular tariff
+ * (ADR-0019).
  */
-export function aggregateGeneralWeek(
+export function aggregateWeek(
   usage: NmiData,
   mapping: RegisterMapping,
   period: Period,
+  category: TimedCategory,
 ): { week: Map<string, number>; daysByDow: Record<TouDay, number> } {
   const week = new Map<string, number>();
   const datesByDow = Object.fromEntries(TOU_DAYS.map((day) => [day, new Set<string>()])) as Record<
@@ -52,7 +59,7 @@ export function aggregateGeneralWeek(
   >;
 
   for (const register of usage.registers) {
-    if (mapping.registers[register.registerId] !== 'General') continue;
+    if (mapping.registers[register.registerId] !== category) continue;
     if (TOU_COVERAGE_GRID_MINUTES % register.intervalLength !== 0) {
       throw new CalcError(
         `Register ${register.registerId} has a ${register.intervalLength}-min interval, which ` +
@@ -81,37 +88,25 @@ export function aggregateGeneralWeek(
   return { week, daysByDow };
 }
 
-/**
- * Prices a TOU Plan against an already-aggregated CategoryUsage + weekly General profile.
- * Each (day, minute) slot is assigned to the single band whose days include that day-of-week
- * and whose half-open [start,end) contains that minute (ADR-0001) — the same slotInBand test
- * coverage validation uses, so a plan that passed Band Coverage has no unassigned slot here.
- *
- * `extrapolation` is opaque passthrough metadata (ADR-0006), same contract as `priceFlatBill`'s.
- */
-export function priceTouBill(
-  plan: TouPlan,
-  agg: CategoryUsage,
-  generalWeek: Map<string, number>,
-  days: number,
-  period: Period,
-  extrapolation: Bill['extrapolation'] = null,
-): Bill {
-  const {
-    supplyCents,
-    controlledLoadApplicable,
-    controlledLoadCents,
-    controlledLoadCircuits,
-    solarCreditCents,
-  } = priceSupplyClSolar(plan, agg, days);
+/** Whether pricing `plan` needs the Controlled Load weekly profile (ADR-0019). */
+export function needsControlledLoadWeek(plan: TouPlan, agg: CategoryUsage): boolean {
+  return agg.mappedCategories.ControlledLoad && usesRegularTariff(plan);
+}
 
+/**
+ * Splits a weekly profile across a plan's bands. Each (day, minute) slot is assigned to the single
+ * band whose days include that day-of-week and whose half-open [start,end) contains that minute
+ * (ADR-0001) — the same slotInBand test coverage validation uses, so a plan that passed Band
+ * Coverage has no unassigned slot here.
+ */
+function priceBands(plan: TouPlan, week: Map<string, number>): BandCharge[] {
   const bandTimes = plan.touBands.map((band) => ({
     start: parseTime(band.startTime),
     end: parseTime(band.endTime),
   }));
   const bandKwh = plan.touBands.map(() => 0);
 
-  for (const [key, kwh] of generalWeek) {
+  for (const [key, kwh] of week) {
     const { day, minute } = parseWeekSlotKey(key);
     const bandIndex = plan.touBands.findIndex(
       (band, i) =>
@@ -131,13 +126,47 @@ export function priceTouBill(
     bandKwh[bandIndex] += kwh;
   }
 
-  const bands: BandCharge[] = plan.touBands.map((band, i) => ({
+  return plan.touBands.map((band, i) => ({
     label: band.label,
     kwh: bandKwh[i],
     rateCentsPerKwh: band.rateCentsPerKwh,
     cents: bandKwh[i] * band.rateCentsPerKwh,
   }));
-  const generalUsageCents = bands.reduce((sum, b) => sum + b.cents, 0);
+}
+
+function sumCents(bands: BandCharge[]): number {
+  return bands.reduce((sum, b) => sum + b.cents, 0);
+}
+
+/**
+ * Prices a TOU Plan against an already-aggregated CategoryUsage + weekly General profile.
+ * `controlledLoadWeek` is required when `needsControlledLoadWeek` is true.
+ *
+ * `extrapolation` is opaque passthrough metadata (ADR-0006), same contract as `priceFlatBill`'s.
+ */
+export function priceTouBill(
+  plan: TouPlan,
+  agg: CategoryUsage,
+  generalWeek: Map<string, number>,
+  days: number,
+  period: Period,
+  extrapolation: Bill['extrapolation'] = null,
+  controlledLoadWeek: Map<string, number> | null = null,
+): Bill {
+  const charges = priceSupplyClSolar(plan, agg, days, () => {
+    if (!controlledLoadWeek) {
+      throw new CalcError(
+        `Plan '${plan.name}' prices controlled load on its regular tariff, which needs the ` +
+          `Controlled Load weekly profile.`,
+      );
+    }
+    const bands = priceBands(plan, controlledLoadWeek);
+    return { cents: sumCents(bands), bands };
+  });
+  const { supplyCents, controlledLoadCents, solarCreditCents } = charges;
+
+  const bands = priceBands(plan, generalWeek);
+  const generalUsageCents = sumCents(bands);
 
   const discounts = priceDiscounts(plan.discounts, {
     supplyCents,
@@ -153,13 +182,9 @@ export function priceTouBill(
     planId: plan.id,
     period,
     daysInPeriod: days,
-    supplyCents,
+    ...charges,
     generalUsageCents,
     bands,
-    controlledLoadApplicable,
-    controlledLoadCents,
-    controlledLoadCircuits,
-    solarCreditCents,
     ...totals,
     discountLines: discounts.lines,
     hasNonActualReads: agg.hasNonActualReads,
@@ -177,6 +202,9 @@ export function computeTouBill(
 ): Bill {
   const days = daysInPeriod(period);
   const agg = aggregateUsage(usage, mapping, period);
-  const { week } = aggregateGeneralWeek(usage, mapping, period);
-  return priceTouBill(plan, agg, week, days, period);
+  const { week } = aggregateWeek(usage, mapping, period, 'General');
+  const controlledLoadWeek = needsControlledLoadWeek(plan, agg)
+    ? aggregateWeek(usage, mapping, period, 'ControlledLoad').week
+    : null;
+  return priceTouBill(plan, agg, week, days, period, null, controlledLoadWeek);
 }

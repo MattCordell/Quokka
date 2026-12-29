@@ -80,6 +80,14 @@ export interface Bill extends BillTotals {
   bands?: BandCharge[];
   controlledLoadApplicable: boolean;
   controlledLoadCents: number;
+  /**
+   * 'regularTariff' when the plan's controlled load rate is 0, so it does not offer controlled
+   * load and that usage is priced like General usage (ADR-0019). `controlledLoadCents` holds the
+   * cost either way; `generalUsageCents` and `bands` stay General only.
+   */
+  controlledLoadPricing: 'controlledLoadRate' | 'regularTariff';
+  /** The band split of controlled load priced on a TOU plan's regular tariff; otherwise absent. */
+  controlledLoadBands?: BandCharge[];
   /** Circuits the controlled load supply charge is billed for (ADR-0019). */
   controlledLoadCircuits: number;
   solarCreditCents: number;
@@ -95,7 +103,7 @@ export interface Bill extends BillTotals {
    * General-category day-coverage it was derived from — the same descriptor is passed to both a
    * flat and a TOU bill priced over the same period, so it's comparable across plan types. It
    * describes that category-level projection only: a TOU bill's `bands` are scaled per-day-of-week
-   * (`scaleGeneralWeek`), a different — and, for an uneven sample, different-valued — factor per
+   * (`scaleWeek`), a different — and, for an uneven sample, different-valued — factor per
    * day-of-week, so `factor`/`sampledDays` must not be read as "the number `bands` was multiplied
    * by". `null` for a measured bill (including a >=365-day annual window with full coverage, where
    * nothing was scaled). Carried on the Bill itself — not left as a caller-local flag — so any
