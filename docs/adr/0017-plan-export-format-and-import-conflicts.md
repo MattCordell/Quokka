@@ -48,7 +48,9 @@ not admitted with a warning; `persistence.ts`'s tolerance of coverage-invalid pl
 storage is a load-time safety net for hand-edited data, not license to admit new invalid plans
 through import. Before that check runs, a band expressed with an inclusive end (e.g. `20:59`) is
 normalised to the exclusive form actually stored (`21:00`) — the transform ADR-0001's Consequences
-already named import as the intended caller for. Validation runs on a fixed 30-minute grid,
+already named import as the intended caller for. An inclusive end one minute before the start
+(`21:00`-`20:59`) means all day, so that band is stored as `00:00`-`24:00` (#85). Equal start and
+end times are left unchanged, so a saved plan restores as it was. Validation runs on a fixed 30-minute grid,
 independent of any loaded usage — the same grid the editor validates on, safe for 5/15/30-minute
 register data alike, and it keeps the import module free of any NMI/usage dependency.
 
@@ -75,8 +77,8 @@ mirroring the existing single-plan delete confirmation pattern.
   discount records must survive unchanged, which the golden calibration test now proves against
   the fixture plans and their known-good bill totals.
 - Import validation duplicates none of the plan editor's coverage logic — it calls the same
-  `analyzeCoverage`/`normalizeInclusiveEnd` functions the editor doesn't currently wire up, giving
-  those functions their first real caller.
+  `analyzeCoverage`/`normalizeInclusiveWindow` functions the editor doesn't currently wire up,
+  giving those functions their first real caller.
 - The per-plan collision review adds UI complexity (a review list with per-row choices) that a
   blanket "always overwrite" or "always skip" policy would have avoided — accepted because a
   silent overwrite or silent skip on someone's only backup path is a worse failure mode than an

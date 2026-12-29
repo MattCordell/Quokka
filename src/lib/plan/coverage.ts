@@ -23,8 +23,8 @@ export function formatTime(minutes: number): string {
 
 /**
  * True when `hhmm` is an inclusive end, one minute short of a grid mark ("20:59" on a 30-minute
- * grid). An end already on a mark ("21:00") is exclusive and is not inclusive. Shared by the JSON
- * plan import and the CDR import so both decide the same way (ADR-0001).
+ * grid). An end already on a mark ("21:00") is exclusive and is not inclusive. Both imports use it
+ * through `normalizeInclusiveWindow`, so they decide the same way (ADR-0001).
  */
 export function isInclusiveEnd(hhmm: string, intervalMinutes = 30): boolean {
   const minute = parseTime(hhmm);
@@ -38,14 +38,32 @@ export function isInclusiveEnd(hhmm: string, intervalMinutes = 30): boolean {
  *
  * Not currently called by Plans.svelte: the band editor deliberately uses exclusive-end
  * dropdowns instead of free-text inclusive entry (chosen over an inclusive-input UI to avoid a
- * hidden reinterpretation step in the common case). This transform exists — tested, ready to
- * call — for the entry points that will need it: a future free-text time field, or importing a
- * plan expressed with inclusive ends (a legacy export, or a CDR-sourced tariff).
+ * hidden reinterpretation step in the common case). This rounds an end only. Anything that holds
+ * both times, such as an import, calls `normalizeInclusiveWindow`, which also handles all day.
  */
 export function normalizeInclusiveEnd(inclusiveHHMM: string, intervalMinutes = 30): string {
   const inclusiveMinute = parseTime(inclusiveHHMM) + 1;
   const exclusiveMinute = Math.ceil(inclusiveMinute / intervalMinutes) * intervalMinutes;
   return formatTime(exclusiveMinute);
+}
+
+export const FULL_DAY = { startTime: '00:00', endTime: '24:00' } as const;
+
+/**
+ * The stored form of a window written with an inclusive end. An end one minute before the start
+ * ("21:00"-"20:59") means all day. Changing only the end would give "21:00"-"21:00", which
+ * `slotInBand` reads as covering nothing, so the start changes too (ADR-0001). A window whose
+ * end is not inclusive is returned as it is.
+ */
+export function normalizeInclusiveWindow(
+  startTime: string,
+  endTime: string,
+  intervalMinutes = 30,
+): { startTime: string; endTime: string; fullDay: boolean } {
+  if (!isInclusiveEnd(endTime, intervalMinutes)) return { startTime, endTime, fullDay: false };
+  const exclusiveEnd = normalizeInclusiveEnd(endTime, intervalMinutes);
+  if (parseTime(exclusiveEnd) === parseTime(startTime)) return { ...FULL_DAY, fullDay: true };
+  return { startTime, endTime: exclusiveEnd, fullDay: false };
 }
 
 /**
