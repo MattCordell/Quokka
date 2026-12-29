@@ -38,6 +38,10 @@ The prefix-to-brand-path seed data (the three rows marked unverified there were 
 
 1. A retailer picker as a fallback when the brand-prefix lookup fails. It lists retailers from the committed brand-path table, so it needs no extra API call and doesn't wait on layer 2. Without it, a failed lookup is a dead end. The user's choice is not saved, so the table stays the only source of prefix mappings. A wrong choice returns the same 404 as a withdrawn plan, so the message says it may be either.
 2. Retailer and plan dropdowns: pick a retailer, list its plans with Get Generic Plans, then fetch the chosen plan's detail.
+   - **The browser does the narrowing (#80).** The API has no filter for customer type, state or distributor. `effective=CURRENT` has returned ended plans, so `effectiveFrom` and `effectiveTo` are checked too. Only `@EME` plans open to residential customers on Energex or Ergon are listed.
+   - **Grouped by distributor, then plan name (#80).** Choosing the **Distributor** replaces a postcode filter, because the two areas share some postcodes.
+   - **A details step for same-named plans (#80).** Many plans share a name, and the list response does not say how they differ. Quokka fetches the details of that group, at most four at a time, and labels each version. Every version stays visible, including one that cannot be imported or loaded.
+   - **The list is checked for completeness (#80).** Pages are ordered by last update, and tied times can repeat one plan and omit another across a page boundary (seen on Red Energy, 2026-12-29). If fewer distinct plans arrive than the response counts, Quokka reads the list again with another page size, and says so if plans are still missing. A failed page fails the whole list.
 3. Clearer flags for plan features Quokka can't represent.
 
 **Rules every Phase 2a ticket must follow:**
