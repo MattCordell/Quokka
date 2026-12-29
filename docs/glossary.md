@@ -51,7 +51,7 @@ A reduction on a **Plan**, modelled as **guaranteed** (always applied) vs **cond
 The identifier the Consumer Data Right (CDR) energy API uses for a plan: the **Energy Made Easy (EME)** link `id` plus the source suffix `@EME`, for example `ORI1133160MRE2` becomes `ORI1133160MRE2@EME`. Get Generic Plan Detail returns 404 for the bare `id`. It is normalised to end in `@EME` first, then URL-encoded exactly once (`%40EME`), so it is never double-encoded ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)).
 
 ### Brand Path
-The retailer segment of a CDR request URL, for example `origin` or `sumo-power`: `https://cdr.energymadeeasy.gov.au/<brand path>/cds-au/v1/energy/plans/<CDR Plan ID>`. It is not always the retailer's name. Quokka finds it from the first three characters of the plan ID (the plan ID prefix, `ORI` to `origin`) in a small committed lookup table; an unknown prefix is reported as "retailer not recognised" ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)).
+The retailer segment of a CDR request URL, for example `origin` or `sumo-power`: `https://cdr.energymadeeasy.gov.au/<brand path>/cds-au/v1/energy/plans/<CDR Plan ID>`. It is not always the retailer's name. Quokka finds it from the first three characters of the plan ID (the plan ID prefix, `ORI` to `origin`) in a small committed lookup table; for an unknown prefix, the user picks the retailer from that table instead ([ADR-0018](adr/0018-phase-2a-scope-and-sequencing.md)).
 
 ---
 
