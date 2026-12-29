@@ -1007,7 +1007,7 @@ describe('mapPlanDetail: solar feed-in', () => {
       timeVaryingTariffs: prices.map((unitPrice, i) => ({
         displayName: `Window ${i + 1}`,
         rates: [{ unitPrice }],
-        timeVariations: [{ days: ['MON'] }],
+        timeVariations: [{ days: ALL_DAYS }],
       })),
     };
   }
