@@ -1,8 +1,18 @@
 # ADR 0002: Controlled-load charges apply only when the household has that CL circuit
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-29)
 - **Date:** 2026-07-16
 - **Deciders:** Matt Cordell; grilling session
+
+## Amendment (2026-12-29)
+
+[ADR-0019](0019-one-controlled-load.md) replaces CL1 and CL2 with one Controlled Load category. The rule below is unchanged in
+substance: controlled load charges apply only if a register is mapped to Controlled Load. Read "CLn"
+as "Controlled Load". Two things are new: the daily supply charge is billed once per mapped circuit,
+and a $0 controlled load usage rate prices that usage on the regular tariff with no controlled load
+supply charge.
+
+The combined daily supply charge is now `General + (controlled load supply x mapped circuits)`.
 
 ## Context
 

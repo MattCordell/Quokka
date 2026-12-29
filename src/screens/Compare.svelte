@@ -2,7 +2,8 @@
   import { listStoredNmis, loadUsage, loadMapping, loadPlans } from '../lib/storage/persistence';
   import {
     aggregateUsage,
-    aggregateGeneralWeek,
+    aggregateWeek,
+    needsControlledLoadWeek,
     daysInPeriod,
     priceFlatBill,
     priceTouBill,
@@ -12,13 +13,15 @@
     quarterMonthPeriods,
     resolveAnnualPeriod,
     scaleCategoryUsage,
-    scaleGeneralWeek,
+    scaleWeek,
     describeExtrapolation,
     missingDaysOfWeek,
     expectedDaysByDow,
     ANNUAL_DAYS,
+    type TimedCategory,
+    type Period,
   } from '../lib/calc';
-  import { USAGE_CATEGORIES } from '../lib/mapping/types';
+  import { USAGE_CATEGORIES, categoryLabel } from '../lib/mapping/types';
   import { validateBandCoverage } from '../lib/plan/coverage';
   import type { FlatPlan, TouPlan, TouDay } from '../lib/plan/types';
   import { formatCents } from '../lib/format';
@@ -156,54 +159,51 @@
       period.end === annualCandidate.end,
   );
 
-  // aggregateUsage/aggregateGeneralWeek depend only on usage/mapping/period, not on any plan's
-  // rates, so they're hoisted here and priced per plan below rather than re-aggregated inside a
-  // per-plan call — O(data + plans) instead of O(data x plans). generalWeek is computed
-  // unconditionally (the hour-of-day usage-shape chart needs it even with zero TOU plans saved),
-  // but aggregateGeneralWeek throws CalcError for a General register whose interval length
-  // doesn't divide the 30-min TOU coverage grid (e.g. an 18-min meter) — caught here rather than
-  // taking down the whole screen for a flat-only user with such a meter. Its `daysByDow` output
-  // comes back alongside `week` from the same pass, not a separate re-walk of the registers.
+  // One category's weekly profile, which TOU pricing needs. aggregateWeek throws CalcError for a
+  // register whose interval length doesn't divide the 30-min TOU coverage grid (e.g. an 18-min
+  // meter) — caught here rather than taking down the whole screen for a flat-only user with such a
+  // meter. In annual mode it is scaled per day-of-week from its own real coverage, against
+  // expectedDaysByDow's real calendar split (ADR-0006). A day-of-week with zero samples can't be
+  // scaled into existence, so it is reported in `missingDows`.
+  function weekFor(category: TimedCategory, p: Period, annual: boolean) {
+    const none: TouDay[] = [];
+    try {
+      const { week, daysByDow } = aggregateWeek(usage!, mapping!, p, category);
+      if (!annual) return { week, missingDows: none, error: null };
+      return {
+        week: scaleWeek(week, daysByDow, expectedDaysByDow(p)),
+        missingDows: missingDaysOfWeek(daysByDow),
+        error: null,
+      };
+    } catch (e) {
+      if (!(e instanceof CalcError)) throw e;
+      return { week: new Map<string, number>(), missingDows: none, error: e.message };
+    }
+  }
+
+  // aggregateUsage/aggregateWeek depend only on usage/mapping/period, not on any plan's rates, so
+  // they're hoisted here and priced per plan below rather than re-aggregated inside a per-plan call
+  // — O(data + plans) instead of O(data x plans). The General week is computed unconditionally (the
+  // hour-of-day usage-shape chart needs it even with zero TOU plans saved); the Controlled Load one
+  // is used only by plans that price it on their regular tariff (ADR-0019).
   //
   // Annual extrapolation (ADR-0006) scales these same aggregated inputs — per category
-  // (scaleCategoryUsage) and per day-of-week (scaleGeneralWeek, against expectedDaysByDow's real
-  // calendar split, not a constant fraction) from their own real coverage, never one blanket
-  // factor — rather than adding a second pricing path; priceFlatBill/priceTouBill below are
+  // (scaleCategoryUsage) and per day-of-week (weekFor) from their own real coverage, never one
+  // blanket factor — rather than adding a second pricing path; priceFlatBill/priceTouBill below are
   // unchanged.
   let periodAgg = $derived.by(() => {
     if (!usage || !mapping || !period || !periodValid) return null;
-    let generalWeek: Map<string, number>;
-    let generalDaysByDow: Record<TouDay, number> | null = null;
-    let generalWeekError: string | null = null;
-    try {
-      const result = aggregateGeneralWeek(usage, mapping, period);
-      generalWeek = result.week;
-      generalDaysByDow = result.daysByDow;
-    } catch (e) {
-      if (!(e instanceof CalcError)) throw e;
-      generalWeek = new Map();
-      generalWeekError = e.message;
-    }
     const agg = aggregateUsage(usage, mapping, period);
     const sampledDays = daysInPeriod(period);
-    const extrapolation = annualActive ? describeExtrapolation(agg) : null;
-    // A day-of-week with zero General samples can't be scaled into existence (scaleGeneralWeek's
-    // own doc comment) — computed once here so both the scaling and the disclosure below share it.
-    const expectedByDow = annualActive && generalDaysByDow ? expectedDaysByDow(period) : null;
 
     return {
       period,
       days: annualActive ? ANNUAL_DAYS : sampledDays,
       sampledDays,
       agg: annualActive ? scaleCategoryUsage(agg) : agg,
-      generalWeek:
-        generalDaysByDow && expectedByDow
-          ? scaleGeneralWeek(generalWeek, generalDaysByDow, expectedByDow)
-          : generalWeek,
-      generalWeekError,
-      extrapolation,
-      missingDows:
-        annualActive && generalDaysByDow ? missingDaysOfWeek(generalDaysByDow) : ([] as TouDay[]),
+      general: weekFor('General', period, annualActive),
+      controlledLoad: weekFor('ControlledLoad', period, annualActive),
+      extrapolation: annualActive ? describeExtrapolation(agg) : null,
     };
   });
 
@@ -218,11 +218,21 @@
     ).map((category) => ({ category, daysWithData: agg.daysWithData[category] }));
   });
 
-  // Pricing a TOU plan against an empty generalWeek (the generalWeekError case) would silently
-  // return a supply-plus-CL-only bill — a wrong number presented with full confidence, the one
+  // TOU plans that price controlled load on their regular tariff, but can't because its weekly
+  // profile is unusable. Left out for the same reason as below: a bill missing that usage, or part
+  // of it, would be understated.
+  let controlledLoadExcluded = $derived.by(() => {
+    if (!periodAgg) return [];
+    const { agg, controlledLoad } = periodAgg;
+    if (!controlledLoad.error && controlledLoad.missingDows.length === 0) return [];
+    return priceableTouPlans.filter((plan) => needsControlledLoadWeek(plan, agg));
+  });
+
+  // Pricing a TOU plan against an empty General week (the error case) would silently return a
+  // supply-plus-controlled-load bill — a wrong number presented with full confidence, the one
   // failure mode a money tool can't have — so every TOU plan is excluded from rows, not just the
   // ones with invalid Band Coverage. The same applies when annual mode has no General data for
-  // one or more days of the week (missingDows non-empty): scaleGeneralWeek can't project those
+  // one or more days of the week (missingDows non-empty): scaleWeek can't project those
   // days from nothing, so any band scheduled on them prices at $0, dragging that TOU plan's total
   // down by an amount that has nothing to do with its rates — while every flat plan in the same
   // list is scaled off the full General category total. Ranking the two bases against each other
@@ -230,41 +240,42 @@
   // excluded here too rather than shown understated; the missingDows banner below explains why.
   let rows = $derived.by(() => {
     if (!periodAgg) return [];
-    const {
-      period: p,
-      days,
-      agg,
-      generalWeek,
-      generalWeekError,
-      extrapolation,
-      missingDows,
-    } = periodAgg;
+    const { period: p, days, agg, general, controlledLoad, extrapolation } = periodAgg;
     const flatRows = flatPlans.map((plan) => ({
       plan,
       bill: priceFlatBill(plan, agg, days, p, extrapolation),
     }));
     const touRows =
-      generalWeekError || missingDows.length > 0
+      general.error || general.missingDows.length > 0
         ? []
-        : priceableTouPlans.map((plan) => ({
-            plan,
-            bill: priceTouBill(plan, agg, generalWeek, days, p, extrapolation),
-          }));
+        : priceableTouPlans
+            .filter((plan) => !controlledLoadExcluded.includes(plan))
+            .map((plan) => ({
+              plan,
+              bill: priceTouBill(
+                plan,
+                agg,
+                general.week,
+                days,
+                p,
+                extrapolation,
+                controlledLoad.week,
+              ),
+            }));
     return [...flatRows, ...touRows];
   });
 
   let rankedRows = $derived(rankPlanBills(rows, rankBasis));
 
-  let cl1Applicable = $derived(periodAgg?.agg.mappedCategories.CL1 ?? false);
-  let cl2Applicable = $derived(periodAgg?.agg.mappedCategories.CL2 ?? false);
+  let controlledLoadApplicable = $derived(periodAgg?.agg.mappedCategories.ControlledLoad ?? false);
 
   // Suppressed under the same condition as the TOU rows above (missingDows non-empty): this
   // chart's absolute kWh comes from the same per-day-of-week-scaled generalWeek a TOU plan would
   // be priced against, so it carries the identical understatement for whichever day-of-week has
   // no data — showing it here would contradict the exclusion rationale above.
   let hourOfDayData = $derived(
-    periodAgg && !periodAgg.generalWeekError && periodAgg.missingDows.length === 0
-      ? hourOfDayProfile(periodAgg.generalWeek).map((value, hour) => ({
+    periodAgg && !periodAgg.general.error && periodAgg.general.missingDows.length === 0
+      ? hourOfDayProfile(periodAgg.general.week).map((value, hour) => ({
           label: `${hour}:00`,
           value,
         }))
@@ -429,12 +440,12 @@
             </p>
           {/if}
 
-          {#if periodAgg.missingDows.length > 0}
+          {#if periodAgg.general.missingDows.length > 0}
             <p class="banner">
-              <strong>Time-of-use plans excluded from this estimate.</strong> No General data for {periodAgg.missingDows.join(
+              <strong>Time-of-use plans excluded from this estimate.</strong> No General data for {periodAgg.general.missingDows.join(
                 ', ',
               )} in the sampled period — projecting a time-of-use bill would price every band scheduled
-              on {periodAgg.missingDows.length === 1 ? 'that day' : 'those days'} at $0, understating
+              on {periodAgg.general.missingDows.length === 1 ? 'that day' : 'those days'} at $0, understating
               it against the flat-rate plans in the same list. Switch to Custom or Last quarter to see
               time-of-use pricing for this property, or import data covering every day of the week.
             </p>
@@ -442,8 +453,8 @@
 
           {#each coverageGaps as gap (gap.category)}
             <p class="banner">
-              {gap.category}: {periodAgg.sampledDays - gap.daysWithData} of {periodAgg.sampledDays} days
-              in this period have no data —
+              {categoryLabel(gap.category)}: {periodAgg.sampledDays - gap.daysWithData} of {periodAgg.sampledDays}
+              days in this period have no data —
               {#if periodAgg.extrapolation}
                 the annual estimate projects from the remaining {gap.daysWithData} day{gap.daysWithData ===
                 1
@@ -457,6 +468,22 @@
 
           <NonActualReadsBadge days={periodAgg.agg.nonActualDayCount} />
 
+          {#if controlledLoadExcluded.length > 0 && !periodAgg.general.error && periodAgg.general.missingDows.length === 0}
+            <p class="banner">
+              <strong>Not shown: {controlledLoadExcluded.map((p) => p.name).join(', ')}.</strong>
+              A plan with no controlled load rate prices that usage by time of use, and it cannot be done
+              here.
+              {#if periodAgg.controlledLoad.error}
+                {periodAgg.controlledLoad.error}
+              {:else}
+                There is no Controlled Load data for {periodAgg.controlledLoad.missingDows.join(
+                  ', ',
+                )}
+                in the sampled period. Switch to Custom or Last quarter to see these plans.
+              {/if}
+            </p>
+          {/if}
+
           {#if invalidTouPlans.length > 0}
             <p role="alert">
               {invalidTouPlans.length} time-of-use plan{invalidTouPlans.length === 1 ? '' : 's'}
@@ -464,24 +491,17 @@
               Fix on the Plans tab: {invalidTouPlans.map((p) => p.name).join(', ')}.
             </p>
           {/if}
-          {#if periodAgg.generalWeekError}
+          {#if periodAgg.general.error}
             <p role="alert">
-              Time-of-use plans can't be priced for this property's data: {periodAgg.generalWeekError}
+              Time-of-use plans can't be priced for this property's data: {periodAgg.general.error}
             </p>
           {/if}
 
-          {#if !cl1Applicable}
+          {#if !controlledLoadApplicable}
             <p class="note">
-              CL1: not applicable (no controlled-load circuit). Any controlled-load rate on these
-              plans contributed $0 to every total, because no register is mapped to that circuit for
-              this property. Change this on the Usage data tab.
-            </p>
-          {/if}
-          {#if !cl2Applicable}
-            <p class="note">
-              CL2: not applicable (no controlled-load circuit). Any controlled-load rate on these
-              plans contributed $0 to every total, because no register is mapped to that circuit for
-              this property. Change this on the Usage data tab.
+              Controlled Load: not applicable (no controlled-load circuit). Any controlled-load
+              charge on these plans contributed $0 to every total, because no register is mapped to
+              Controlled Load for this property. Change this on the Usage data tab.
             </p>
           {/if}
 
@@ -537,13 +557,28 @@
                       </dd>
                     {/if}
 
-                    {#if cl1Applicable}
-                      <dt>CL1</dt>
-                      <dd>{formatCents(bill.cl1Cents)}</dd>
-                    {/if}
-                    {#if cl2Applicable}
-                      <dt>CL2</dt>
-                      <dd>{formatCents(bill.cl2Cents)}</dd>
+                    {#if controlledLoadApplicable}
+                      <dt>
+                        Controlled Load{#if bill.controlledLoadCircuits > 1}
+                          ({bill.controlledLoadCircuits} circuits){/if}
+                      </dt>
+                      <dd>{formatCents(bill.controlledLoadCents)}</dd>
+                      {#if bill.controlledLoadPricing === 'regularTariff'}
+                        <dd class="sub-wrap">
+                          <ul class="sub">
+                            <li>Priced on the regular tariff: no controlled load rate</li>
+                            {#each bill.controlledLoadBands ?? [] as band, i (i)}
+                              <li>{band.label}: {formatCents(band.cents)}</li>
+                            {/each}
+                          </ul>
+                        </dd>
+                      {:else if bill.controlledLoadCircuits > 1 && plan.supply.controlledLoadCentsPerDay > 0}
+                        <dd class="sub-wrap">
+                          <ul class="sub">
+                            <li>Supply above includes one controlled load charge per circuit</li>
+                          </ul>
+                        </dd>
+                      {/if}
                     {/if}
 
                     <dt>Solar credit</dt>
@@ -613,11 +648,11 @@
           </fieldset>
 
           {#if shapeView === 'hourOfDay'}
-            {#if periodAgg.generalWeekError}
-              <p class="note">Usage shape chart unavailable: {periodAgg.generalWeekError}</p>
-            {:else if periodAgg.missingDows.length > 0}
+            {#if periodAgg.general.error}
+              <p class="note">Usage shape chart unavailable: {periodAgg.general.error}</p>
+            {:else if periodAgg.general.missingDows.length > 0}
               <p class="note">
-                Usage shape chart unavailable: no General data for {periodAgg.missingDows.join(
+                Usage shape chart unavailable: no General data for {periodAgg.general.missingDows.join(
                   ', ',
                 )} in the sampled period, so an annual hour-of-day projection would be incomplete.
               </p>

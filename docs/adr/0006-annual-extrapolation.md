@@ -4,6 +4,12 @@
 - **Date:** 2026-07-16
 - **Deciders:** Matt Cordell; grilling session
 
+## Amendment 3 (2026-12-29)
+
+[ADR-0019](0019-one-controlled-load.md) prices controlled load by time of day on a TOU plan with no controlled load rate. The
+per-day-of-week scaling below applies to that profile too, from its own samples, and such a plan is
+left out of the ranked comparison when a day of the week has no controlled load data.
+
 ## Amendment (2026-07-28)
 
 Code review on the implementation found the original "scale each TOU band's summed kWh by
@@ -76,7 +82,7 @@ shorter. Everything past that — whether to scale, and by how much — is decid
 coverage within that window**, per dimension, not from the calendar span and not from one blanket
 factor:
 
-- **Per Usage Category** (General, CL1, CL2, Generation): let `daysWithData[category]` be the
+- **Per Usage Category** (General, Controlled Load, Generation): let `daysWithData[category]` be the
   count of distinct days in the window with any reading on that category's mapped registers
   (regardless of quality flag). If `daysWithData[category] >= 365`, that category is summed as-is
   — no scaling, because it's already fully measured (this is what makes the `>= 365`-calendar-day

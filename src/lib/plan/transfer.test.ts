@@ -7,6 +7,7 @@ import {
   exportPlans,
   parsePlanImport,
   planExportFilename,
+  PLAN_EXPORT_KIND,
   type ImportChoice,
 } from './transfer';
 
@@ -30,9 +31,9 @@ function validFlatPlan(): FlatPlan {
     name: 'Test Flat Plan',
     retailer: 'Test Co',
     type: 'flat_rate',
-    supply: { generalCentsPerDay: 100, cl1CentsPerDay: 5, cl2CentsPerDay: 0 },
+    supply: { generalCentsPerDay: 100, controlledLoadCentsPerDay: 5 },
     usage: { generalRateCentsPerKwh: 30 },
-    controlledLoad: { cl1RateCentsPerKwh: 20, cl2RateCentsPerKwh: 0 },
+    controlledLoad: { rateCentsPerKwh: 20 },
     feedInRateCentsPerKwh: 5,
     discounts: [validDiscount()],
   };
@@ -55,9 +56,9 @@ function validTouPlan(): TouPlan {
     name: 'Test TOU Plan',
     retailer: 'Test Co',
     type: 'time_of_use',
-    supply: { generalCentsPerDay: 110, cl1CentsPerDay: 5, cl2CentsPerDay: 0 },
+    supply: { generalCentsPerDay: 110, controlledLoadCentsPerDay: 5 },
     touBands: [band()],
-    controlledLoad: { cl1RateCentsPerKwh: 20, cl2RateCentsPerKwh: 0 },
+    controlledLoad: { rateCentsPerKwh: 20 },
     feedInRateCentsPerKwh: 5,
     discounts: [],
   };
@@ -68,7 +69,7 @@ describe('exportPlans / planExportFilename', () => {
     const text = exportPlans([validFlatPlan()], '2026-07-29T00:00:00.000Z');
     const parsed = JSON.parse(text);
     expect(parsed.kind).toBe('quokka-plan-library');
-    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.schemaVersion).toBe(2);
     expect(parsed.exportedAt).toBe('2026-07-29T00:00:00.000Z');
     expect(parsed.plans).toEqual([validFlatPlan()]);
     expect(text).toContain('\n  '); // 2-space indent
@@ -470,5 +471,58 @@ describe('copyPlan', () => {
     const copy = copyPlan(source);
     expect(copy.id).not.toBe(source.id);
     expect(copy.discounts[0].id).not.toBe(source.discounts[0].id);
+  });
+});
+
+describe('parsePlanImport: files from earlier versions (ADR-0019)', () => {
+  /** validFlatPlan() as version 1 wrote it. */
+  function v1Plan(cl1Rate = 20, cl2Rate = cl1Rate) {
+    return {
+      ...validFlatPlan(),
+      supply: { generalCentsPerDay: 100, cl1CentsPerDay: 5, cl2CentsPerDay: 5 },
+      controlledLoad: { cl1RateCentsPerKwh: cl1Rate, cl2RateCentsPerKwh: cl2Rate },
+    };
+  }
+
+  const envelope = {
+    kind: PLAN_EXPORT_KIND,
+    schemaVersion: 1,
+    exportedAt: '2026-01-01T00:00:00.000Z',
+    plans: [v1Plan()],
+  };
+
+  it.each([
+    ['a version 1 envelope', envelope],
+    ['a bare plan', v1Plan()],
+    ['a bare array', [v1Plan()]],
+  ])('imports %s with no notes when CL1 and CL2 matched', (_name, file) => {
+    const result = parsePlanImport(JSON.stringify(file), []);
+
+    expect(result.ok).toBe(true);
+    expect(result.candidates[0].issues).toEqual([]);
+    expect(result.candidates[0].plan).toEqual(validFlatPlan());
+  });
+
+  it('says when two different values were reduced to one', () => {
+    const result = parsePlanImport(JSON.stringify(v1Plan(18, 22)), []);
+
+    expect(result.candidates[0].importable).toBe(true);
+    expect(result.candidates[0].issues).toEqual([
+      {
+        type: 'controlled-load-merged',
+        planIndex: 0,
+        message:
+          'This plan had two controlled load rates, CL1 18 c/kWh and CL2 22 c/kWh. Quokka now keeps one, so the higher was used: 22 c/kWh.',
+      },
+    ]);
+    expect(result.candidates[0].plan.controlledLoad).toEqual({ rateCentsPerKwh: 22 });
+  });
+
+  it('rejects a plan whose old rate is not a number', () => {
+    const bad = { ...v1Plan(), controlledLoad: { cl1RateCentsPerKwh: 'oops' } };
+    const result = parsePlanImport(JSON.stringify(bad), []);
+
+    expect(result.ok).toBe(false);
+    expect(result.candidates[0].importable).toBe(false);
   });
 });

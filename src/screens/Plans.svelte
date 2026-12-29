@@ -15,6 +15,7 @@
     parsePlanImport,
     planExportFilename,
     type ImportChoice,
+    type PlanImportIssueType,
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
@@ -26,12 +27,10 @@
     name: string;
     retailer: string;
     generalCentsPerDay: number;
-    cl1CentsPerDay: number;
-    cl2CentsPerDay: number;
+    controlledLoadCentsPerDay: number;
     generalRateCentsPerKwh: number;
     touBands: TouBand[];
-    cl1RateCentsPerKwh: number;
-    cl2RateCentsPerKwh: number;
+    controlledLoadRateCentsPerKwh: number;
     feedInRateCentsPerKwh: number;
     discounts: Discount[];
   }
@@ -70,12 +69,10 @@
       name: '',
       retailer: '',
       generalCentsPerDay: 0,
-      cl1CentsPerDay: 0,
-      cl2CentsPerDay: 0,
+      controlledLoadCentsPerDay: 0,
       generalRateCentsPerKwh: 0,
       touBands: [defaultBand()],
-      cl1RateCentsPerKwh: 0,
-      cl2RateCentsPerKwh: 0,
+      controlledLoadRateCentsPerKwh: 0,
       feedInRateCentsPerKwh: 0,
       discounts: [],
     };
@@ -144,15 +141,13 @@
       name: plan.name,
       retailer: plan.retailer,
       generalCentsPerDay: plan.supply.generalCentsPerDay,
-      cl1CentsPerDay: plan.supply.cl1CentsPerDay,
-      cl2CentsPerDay: plan.supply.cl2CentsPerDay,
+      controlledLoadCentsPerDay: plan.supply.controlledLoadCentsPerDay,
       generalRateCentsPerKwh: plan.type === 'flat_rate' ? plan.usage.generalRateCentsPerKwh : 0,
       touBands:
         plan.type === 'time_of_use'
           ? plan.touBands.map((b) => ({ ...b, days: [...b.days] }))
           : [defaultBand()],
-      cl1RateCentsPerKwh: plan.controlledLoad.cl1RateCentsPerKwh,
-      cl2RateCentsPerKwh: plan.controlledLoad.cl2RateCentsPerKwh,
+      controlledLoadRateCentsPerKwh: plan.controlledLoad.rateCentsPerKwh,
       feedInRateCentsPerKwh: plan.feedInRateCentsPerKwh,
       // components is a nested array — a shallow spread would alias the persisted plan and let
       // an abandoned edit mutate loaded state.
@@ -233,12 +228,10 @@
       retailer: form.retailer.trim(),
       supply: {
         generalCentsPerDay: form.generalCentsPerDay,
-        cl1CentsPerDay: form.cl1CentsPerDay,
-        cl2CentsPerDay: form.cl2CentsPerDay,
+        controlledLoadCentsPerDay: form.controlledLoadCentsPerDay,
       },
       controlledLoad: {
-        cl1RateCentsPerKwh: form.cl1RateCentsPerKwh,
-        cl2RateCentsPerKwh: form.cl2RateCentsPerKwh,
+        rateCentsPerKwh: form.controlledLoadRateCentsPerKwh,
       },
       feedInRateCentsPerKwh: form.feedInRateCentsPerKwh,
       discounts: form.discounts.map((d) => ({ ...d, components: [...d.components] })),
@@ -285,6 +278,11 @@
 
   function exportOne(plan: Plan) {
     downloadTextFile(planExportFilename([plan]), exportPlans([plan]));
+  }
+
+  // Changes made to a plan that can still be imported; anything else is a reason it cannot.
+  function isNoteIssue(type: PlanImportIssueType): boolean {
+    return type !== 'plan-shape' && type !== 'band-coverage';
   }
 
   function cancelImport() {
@@ -395,7 +393,7 @@
                     {#each candidate.issues.filter((i) => i.type === 'plan-shape' || i.type === 'band-coverage') as issue, i (i)}
                       <p class="error" role="alert">{issue.message}</p>
                     {/each}
-                    {#each candidate.issues.filter((i) => i.type === 'inclusive-end-normalised' || i.type === 'unknown-field' || i.type === 'duplicate-id-in-file') as issue, i (i)}
+                    {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
                       <p class="note">{issue.message}</p>
                     {/each}
                   {:else}
@@ -405,7 +403,7 @@
                           .existingLabel}".
                       </p>
                     {/if}
-                    {#each candidate.issues.filter((i) => i.type === 'inclusive-end-normalised' || i.type === 'unknown-field' || i.type === 'duplicate-id-in-file') as issue, i (i)}
+                    {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
                       <p class="note">{issue.message}</p>
                     {/each}
                   {/if}
@@ -592,12 +590,14 @@
         <input type="number" min="0" step="any" bind:value={form.generalCentsPerDay} required />
       </label>
       <label>
-        CL1
-        <input type="number" min="0" step="any" bind:value={form.cl1CentsPerDay} required />
-      </label>
-      <label>
-        CL2
-        <input type="number" min="0" step="any" bind:value={form.cl2CentsPerDay} required />
+        Controlled Load
+        <input
+          type="number"
+          min="0"
+          step="any"
+          bind:value={form.controlledLoadCentsPerDay}
+          required
+        />
       </label>
     </fieldset>
 
@@ -616,12 +616,14 @@
         </label>
       {/if}
       <label>
-        CL1
-        <input type="number" min="0" step="any" bind:value={form.cl1RateCentsPerKwh} required />
-      </label>
-      <label>
-        CL2
-        <input type="number" min="0" step="any" bind:value={form.cl2RateCentsPerKwh} required />
+        Controlled Load
+        <input
+          type="number"
+          min="0"
+          step="any"
+          bind:value={form.controlledLoadRateCentsPerKwh}
+          required
+        />
       </label>
       <label>
         Feed-in (solar credit)
@@ -773,8 +775,13 @@
     {/if}
 
     <p class="note">
-      CL1/CL2 rates only apply to a household with a register mapped to that controlled-load circuit
-      — otherwise they show as "not applicable" on a bill, regardless of what's entered here.
+      The controlled load rate and supply charge only apply to a household with a register mapped to
+      Controlled Load — otherwise it shows as "not applicable" on a bill, regardless of what's
+      entered here. The supply charge is billed once for each controlled load circuit.
+    </p>
+    <p class="note">
+      A controlled load rate of 0 means the plan does not offer controlled load. That usage is then
+      priced on the regular tariff, and no controlled load supply charge applies.
     </p>
 
     <button type="submit" disabled={!formValid}>

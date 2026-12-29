@@ -22,5 +22,6 @@ Decisions made while grilling the [PRD](../../electricity-comparison-tool-PRD.md
 | [0016](0016-nem12-interval-labelling.md) | NEM12 interval labelling confirmed: `values[0]` is the midnight-starting slot | Accepted |
 | [0017](0017-plan-export-format-and-import-conflicts.md) | Plan export is a versioned envelope; import re-validates Band Coverage and prompts per-plan on collision | Accepted |
 | [0018](0018-phase-2a-scope-and-sequencing.md) | Phase 2a is on-demand single-plan import from the CDR API; browser calls only, no proxy | Accepted |
+| [0019](0019-one-controlled-load.md) | One controlled load category; a $0 rate prices it on the regular tariff; lowest feed-in rate on import | Accepted |
 
 \* ADR-0004 accepted with a noted open tension (calibration accuracy). See the record.

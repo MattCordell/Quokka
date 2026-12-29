@@ -37,8 +37,8 @@
     const input: ManualBillInput = {
       period: { start: form.periodStart, end: form.periodEnd },
       generalKwh: form.generalKwh,
-      cl1Kwh: form.cl1Kwh,
-      cl2Kwh: form.cl2Kwh,
+      controlledLoadKwh: form.controlledLoadKwh,
+      controlledLoadCircuits: form.controlledLoadCircuits ?? undefined,
       feedInKwh: form.feedInKwh,
       actualCents: Math.round(form.actualDollars * 100),
     };
@@ -94,23 +94,24 @@
         />
       </label>
       <label>
-        Controlled Load 1 (kWh)
+        Controlled Load (kWh)
         <input
           type="number"
           min="0"
           step="any"
-          bind:value={calibrationState.form.cl1Kwh}
+          bind:value={calibrationState.form.controlledLoadKwh}
           placeholder="not applicable"
         />
       </label>
       <label>
-        Controlled Load 2 (kWh)
+        Number of controlled load circuits
         <input
           type="number"
-          min="0"
-          step="any"
-          bind:value={calibrationState.form.cl2Kwh}
-          placeholder="not applicable"
+          min="1"
+          step="1"
+          bind:value={calibrationState.form.controlledLoadCircuits}
+          disabled={calibrationState.form.controlledLoadKwh === null}
+          required
         />
       </label>
       <label>
@@ -181,14 +182,20 @@
           <dd>{formatCents(result.bill.supplyCents)}</dd>
           <dt>General usage</dt>
           <dd>{formatCents(result.bill.generalUsageCents)}</dd>
-          <dt>CL1</dt>
+          <dt>
+            Controlled Load{#if result.bill.controlledLoadCircuits > 1}
+              ({result.bill.controlledLoadCircuits} circuits){/if}
+          </dt>
           <dd>
-            {result.bill.cl1Applicable ? formatCents(result.bill.cl1Cents) : 'not applicable'}
+            {result.bill.controlledLoadApplicable
+              ? formatCents(result.bill.controlledLoadCents)
+              : 'not applicable'}
           </dd>
-          <dt>CL2</dt>
-          <dd>
-            {result.bill.cl2Applicable ? formatCents(result.bill.cl2Cents) : 'not applicable'}
-          </dd>
+          {#if result.bill.controlledLoadPricing === 'regularTariff'}
+            <dd class="note full-width">
+              Priced on the regular tariff: this plan has no controlled load rate
+            </dd>
+          {/if}
           <dt>Solar credit</dt>
           <dd>{formatCents(-result.bill.solarCreditCents)}</dd>
         </dl>
@@ -248,6 +255,11 @@
   dd {
     margin: 0;
     text-align: right;
+  }
+
+  dd.full-width {
+    grid-column: 1 / -1;
+    text-align: left;
   }
 
   .total-label {

@@ -5,8 +5,7 @@
   "type": "time_of_use",
   "supply": {
     "generalCentsPerDay": 110,
-    "cl1CentsPerDay": 5,
-    "cl2CentsPerDay": 0
+    "controlledLoadCentsPerDay": 5
   },
   "touBands": [
     {
@@ -32,8 +31,7 @@
     }
   ],
   "controlledLoad": {
-    "cl1RateCentsPerKwh": 20,
-    "cl2RateCentsPerKwh": 0
+    "rateCentsPerKwh": 20
   },
   "feedInRateCentsPerKwh": 5,
   "discounts": [],

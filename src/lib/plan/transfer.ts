@@ -19,6 +19,7 @@ import {
   type TouDay,
 } from './types';
 import { analyzeCoverage, normalizeInclusiveWindow } from './coverage';
+import { migratePlan, type ControlledLoadMerge } from './migrate';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -39,7 +40,9 @@ function numOf(container: unknown, key: string, fallback = 0): number {
 // ---------------------------------------------------------------------------
 
 export const PLAN_EXPORT_KIND = 'quokka-plan-library';
-export const PLAN_EXPORT_VERSION = 1;
+export const PLAN_EXPORT_VERSION = 2;
+/** Version 1 files have separate CL1 and CL2 fields, which migratePlan merges (ADR-0019). */
+const IMPORTABLE_VERSIONS: readonly unknown[] = [1, PLAN_EXPORT_VERSION];
 
 export interface PlanExportFile {
   kind: typeof PLAN_EXPORT_KIND;
@@ -94,6 +97,7 @@ export type PlanImportIssueType =
   | 'band-coverage'
   | 'unknown-field'
   | 'inclusive-end-normalised'
+  | 'controlled-load-merged'
   | 'duplicate-id-in-file';
 
 export interface PlanImportIssue {
@@ -130,8 +134,8 @@ const PLAN_TOP_KEYS = [
   'usage',
   'touBands',
 ] as const;
-const SUPPLY_KEYS = ['generalCentsPerDay', 'cl1CentsPerDay', 'cl2CentsPerDay'] as const;
-const CONTROLLED_LOAD_KEYS = ['cl1RateCentsPerKwh', 'cl2RateCentsPerKwh'] as const;
+const SUPPLY_KEYS = ['generalCentsPerDay', 'controlledLoadCentsPerDay'] as const;
+const CONTROLLED_LOAD_KEYS = ['rateCentsPerKwh'] as const;
 const USAGE_KEYS = ['generalRateCentsPerKwh'] as const;
 const TOU_BAND_KEYS = ['label', 'startTime', 'endTime', 'rateCentsPerKwh', 'days'] as const;
 const DISCOUNT_KEYS = ['id', 'label', 'kind', 'percent', 'components'] as const;
@@ -164,9 +168,9 @@ function resolveSourcePlans(parsed: unknown): SourcePlansResult {
         errorMessage: `This file's "kind" (${JSON.stringify(parsed.kind)}) doesn't match a Quokka plan-library export (expected "${PLAN_EXPORT_KIND}").`,
       };
     }
-    if (parsed.schemaVersion !== PLAN_EXPORT_VERSION) {
+    if (!IMPORTABLE_VERSIONS.includes(parsed.schemaVersion)) {
       return {
-        errorMessage: `This file's schema version (${JSON.stringify(parsed.schemaVersion)}) isn't supported by this build (expected ${PLAN_EXPORT_VERSION}).`,
+        errorMessage: `This file's schema version (${JSON.stringify(parsed.schemaVersion)}) isn't supported by this build (expected ${IMPORTABLE_VERSIONS.join(' or ')}).`,
       };
     }
     return { plans: parsed.plans };
@@ -283,12 +287,10 @@ function projectPlan(record: Record<string, unknown>): Plan {
     retailer: typeof record.retailer === 'string' ? record.retailer.trim() : '',
     supply: {
       generalCentsPerDay: numOf(record.supply, 'generalCentsPerDay'),
-      cl1CentsPerDay: numOf(record.supply, 'cl1CentsPerDay'),
-      cl2CentsPerDay: numOf(record.supply, 'cl2CentsPerDay'),
+      controlledLoadCentsPerDay: numOf(record.supply, 'controlledLoadCentsPerDay'),
     },
     controlledLoad: {
-      cl1RateCentsPerKwh: numOf(record.controlledLoad, 'cl1RateCentsPerKwh'),
-      cl2RateCentsPerKwh: numOf(record.controlledLoad, 'cl2RateCentsPerKwh'),
+      rateCentsPerKwh: numOf(record.controlledLoad, 'rateCentsPerKwh'),
     },
     feedInRateCentsPerKwh: numOf(record, 'feedInRateCentsPerKwh'),
     discounts,
@@ -333,6 +335,14 @@ function detectCollision(plan: Plan, existing: Plan[]): PlanImportCandidate['col
   return null;
 }
 
+function describeMerge({ field, cl1, cl2, kept }: ControlledLoadMerge): string {
+  const [what, unit] =
+    field === 'rate'
+      ? ['controlled load rates', 'c/kWh']
+      : ['controlled load daily supply charges', 'c/day'];
+  return `This plan had two ${what}, CL1 ${cl1} ${unit} and CL2 ${cl2} ${unit}. Quokka now keeps one, so the higher was used: ${kept} ${unit}.`;
+}
+
 function buildCandidate(
   raw: unknown,
   sourceIndex: number,
@@ -340,10 +350,19 @@ function buildCandidate(
   intervalMinutes: number,
   seenIdsInFile: Set<string>,
 ): PlanImportCandidate {
-  const record = isRecord(raw) ? raw : {};
+  // Before the unknown-field check, or the old CL1 and CL2 fields are reported as stripped.
+  const migration = migratePlan(raw);
+  const record = isRecord(migration.plan) ? migration.plan : {};
   const issues: PlanImportIssue[] = collectUnknownFieldIssues(record, sourceIndex);
+  for (const merge of migration.merged) {
+    issues.push({
+      type: 'controlled-load-merged',
+      planIndex: sourceIndex,
+      message: describeMerge(merge),
+    });
+  }
 
-  const shapeResult = validatePlanShape(raw);
+  const shapeResult = validatePlanShape(migration.plan);
   let plan = projectPlan(record);
   let importable = shapeResult.ok;
 

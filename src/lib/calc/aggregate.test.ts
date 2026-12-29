@@ -132,12 +132,12 @@ describe('aggregateUsage', () => {
 
   it('marks a category mapped even when its kWh in this period is zero', () => {
     const usage = nmiData([register({ registerId: 'E3', days: [day({ values: [0, 0] })] })]);
-    const mapping: RegisterMapping = { nmi: '6407000000', registers: { E3: 'CL1' } };
+    const mapping: RegisterMapping = { nmi: '6407000000', registers: { E3: 'ControlledLoad' } };
 
     const result = aggregateUsage(usage, mapping, period);
 
-    expect(result.mappedCategories.CL1).toBe(true);
-    expect(result.kwhByCategory.CL1).toBe(0);
+    expect(result.mappedCategories.ControlledLoad).toBe(true);
+    expect(result.kwhByCategory.ControlledLoad).toBe(0);
   });
 });
 
@@ -165,7 +165,7 @@ describe('aggregateUsage nonActualDayCount', () => {
     ]);
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', B1: 'Generation', E3: 'CL1' },
+      registers: { E1: 'General', B1: 'Generation', E3: 'ControlledLoad' },
     };
 
     expect(aggregateUsage(usage, mapping, period).nonActualDayCount).toBe(1);
@@ -238,7 +238,7 @@ describe('aggregateUsage nonActualDayCount', () => {
     const usage = parsed.nmis[0];
     const mapping: RegisterMapping = {
       nmi: usage.nmi,
-      registers: { E1: 'General', B1: 'Generation', E3: 'CL1' },
+      registers: { E1: 'General', B1: 'Generation', E3: 'ControlledLoad' },
     };
 
     const result = aggregateUsage(usage, mapping, {
@@ -272,15 +272,14 @@ describe('aggregateUsage daysWithData', () => {
     ]);
     const mapping: RegisterMapping = {
       nmi: '6407000000',
-      registers: { E1: 'General', B1: 'Generation', E3: 'CL1' },
+      registers: { E1: 'General', B1: 'Generation', E3: 'ControlledLoad' },
     };
 
     const result = aggregateUsage(usage, mapping, period).daysWithData;
 
     expect(result.General).toBe(1);
     expect(result.Generation).toBe(1);
-    expect(result.CL1).toBe(1);
-    expect(result.CL2).toBe(0);
+    expect(result.ControlledLoad).toBe(1);
   });
 
   it('a fully-covered category does not mask a gap in a different mapped category', () => {
