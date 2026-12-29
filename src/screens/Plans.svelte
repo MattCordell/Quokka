@@ -21,6 +21,7 @@
   import { downloadTextFile } from '../lib/download';
   import { importPlanFromEme } from '../lib/cdr';
   import CoverageStrip from '../components/CoverageStrip.svelte';
+  import RetailerPicker from '../components/RetailerPicker.svelte';
 
   interface FormState {
     type: 'flat_rate' | 'time_of_use';
@@ -99,6 +100,8 @@
   let emeReview = $state<(Omit<EmeImport, 'plan'> & { name: string }) | null>(null);
   // An import that arrived while the form held unsaved work; applied only if the user agrees.
   let emePending = $state<EmeImport | null>(null);
+  // The submitted link whose retailer was not recognised; the picker is open while it is set.
+  let emePickerLink = $state<string | null>(null);
 
   // Only meaningful while form.type === 'time_of_use'; null otherwise.
   let coverage = $derived(form.type === 'time_of_use' ? analyzeCoverage(form.touBands, 30) : null);
@@ -128,6 +131,7 @@
     emeError = null;
     emeReview = null;
     emePending = null;
+    emePickerLink = null;
   }
 
   // True when the form still equals a fresh one, so replacing it loses nothing.
@@ -158,17 +162,31 @@
   async function importFromEme(event: SubmitEvent) {
     event.preventDefault();
     if (emeBusy) return;
+    emePickerLink = null;
+    await runEmeImport(emeInput);
+  }
+
+  // Retries the link that failed, even if the text box has changed since.
+  async function retryWithRetailer(brandPath: string) {
+    if (emeBusy || emePickerLink === null) return;
+    await runEmeImport(emePickerLink, brandPath);
+  }
+
+  async function runEmeImport(link: string, brandPath?: string) {
     emeBusy = true;
     emeError = null;
     try {
-      const result = await importPlanFromEme(emeInput);
+      const result = await importPlanFromEme(link, undefined, brandPath);
       if (!result.ok) {
         emeError = result.message;
+        if (result.kind === 'unknown-retailer') emePickerLink = link;
         return;
       }
+      emePickerLink = null;
       emeReview = null;
       emePending = null;
-      emeInput = '';
+      // Keep anything else the user has typed in the box since.
+      if (emeInput === link) emeInput = '';
       // Checked after the request finishes, so edits made while it was in flight count too.
       if (formIsPristine()) applyEmeImport(result);
       else
@@ -554,6 +572,13 @@
         </div>
       {/if}
     </div>
+
+    <!-- Outside the live region, so a screen reader does not read out every retailer. -->
+    {#if emePickerLink !== null}
+      {#key emePickerLink}
+        <RetailerPicker busy={emeBusy} onchoose={retryWithRetailer} />
+      {/key}
+    {/if}
   </section>
 
   <form onsubmit={submitForm}>
