@@ -4,9 +4,23 @@
   interface Props {
     busy: boolean;
     onchoose: (brandPath: string) => void;
+    /** Called when the selection changes, before the button is pressed. */
+    onselect?: () => void;
+    label?: string;
+    buttonText?: string;
+    busyText?: string;
+    note?: string;
   }
 
-  let { busy, onchoose }: Props = $props();
+  let {
+    busy,
+    onchoose,
+    onselect,
+    label = 'Retailer for this plan',
+    buttonText = 'Try this retailer',
+    busyText = 'Importing…',
+    note = 'If your retailer is not listed, enter the plan manually below.',
+  }: Props = $props();
 
   const retailers = listRetailers();
   // Empty until the user picks, so nobody submits a wrong default by accident.
@@ -20,8 +34,8 @@
 
 <form onsubmit={submit}>
   <label>
-    Retailer for this plan
-    <select bind:value={brandPath} required>
+    {label}
+    <select bind:value={brandPath} onchange={() => onselect?.()} required>
       <option value="" disabled>Choose a retailer</option>
       {#each retailers as retailer (retailer.brandPath)}
         <option value={retailer.brandPath}>{retailer.name}</option>
@@ -29,9 +43,9 @@
     </select>
   </label>
   <button type="submit" disabled={busy}>
-    {busy ? 'Importing…' : 'Try this retailer'}
+    {busy ? busyText : buttonText}
   </button>
-  <p class="note">If your retailer is not listed, enter the plan manually below.</p>
+  <p class="note">{note}</p>
 </form>
 
 <style>
