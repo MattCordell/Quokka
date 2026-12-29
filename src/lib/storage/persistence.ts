@@ -10,8 +10,11 @@
 import type { NmiData } from '../nem12';
 import type { RegisterMapping } from '../mapping/types';
 import { isValidPlan, type Plan } from '../plan/types';
+import { migratePlan } from '../plan/migrate';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+/** Version 1 had two controlled load categories and two sets of plan fields (ADR-0019). */
+const UPGRADABLE_VERSION = 1;
 
 interface Envelope<T> {
   schemaVersion: number;
@@ -51,18 +54,37 @@ function save<T>(key: string, data: T, storage: Storage): SaveResult {
   }
 }
 
-// Corrupt JSON or an unexpected schemaVersion is treated as absent, never thrown -
-// this is the seam a future migrate() would hook into.
-function load<T>(key: string, storage: Storage): T | null {
+// Corrupt JSON or an unknown schemaVersion is treated as absent, never thrown. Version 1 data is
+// upgraded in memory on every read, and written back as version 2 the next time it is saved.
+function load<T>(key: string, storage: Storage, upgrade: (data: unknown) => unknown): T | null {
   const raw = storage.getItem(key);
   if (raw === null) return null;
   try {
     const parsed = JSON.parse(raw) as Envelope<T>;
-    if (parsed.schemaVersion !== SCHEMA_VERSION) return null;
-    return parsed.data;
+    if (parsed.schemaVersion === SCHEMA_VERSION) return parsed.data;
+    if (parsed.schemaVersion === UPGRADABLE_VERSION) return upgrade(parsed.data) as T;
+    return null;
   } catch {
     return null;
   }
+}
+
+/** Usage is stored as parsed NEM12 data, which did not change between versions 1 and 2. */
+const unchanged = (data: unknown): unknown => data;
+
+function upgradeMapping(data: unknown): unknown {
+  const mapping = data as { nmi: string; registers: Record<string, string> };
+  const registers = Object.fromEntries(
+    Object.entries(mapping.registers).map(([registerId, category]) => [
+      registerId,
+      category === 'CL1' || category === 'CL2' ? 'ControlledLoad' : category,
+    ]),
+  );
+  return { ...mapping, registers };
+}
+
+function upgradePlans(data: unknown): unknown {
+  return Array.isArray(data) ? data.map((plan) => migratePlan(plan).plan) : data;
 }
 
 export function saveUsage(usage: NmiData, storage: Storage = defaultStorage()): SaveResult {
@@ -70,7 +92,7 @@ export function saveUsage(usage: NmiData, storage: Storage = defaultStorage()): 
 }
 
 export function loadUsage(nmi: string, storage: Storage = defaultStorage()): NmiData | null {
-  return load<NmiData>(`${USAGE_PREFIX}${nmi}`, storage);
+  return load<NmiData>(`${USAGE_PREFIX}${nmi}`, storage, unchanged);
 }
 
 export function saveMapping(
@@ -84,7 +106,7 @@ export function loadMapping(
   nmi: string,
   storage: Storage = defaultStorage(),
 ): RegisterMapping | null {
-  return load<RegisterMapping>(`${MAPPING_PREFIX}${nmi}`, storage);
+  return load<RegisterMapping>(`${MAPPING_PREFIX}${nmi}`, storage, upgradeMapping);
 }
 
 export function listStoredNmis(storage: Storage = defaultStorage()): string[] {
@@ -100,7 +122,7 @@ export function savePlans(plans: Plan[], storage: Storage = defaultStorage()): S
   return save(PLANS_KEY, plans, storage);
 }
 
-// Absent, corrupt, or version-bumped storage resolves to [] (not null) — a plan library is
+// Absent, corrupt, or unknown-version storage resolves to [] (not null) — a plan library is
 // naturally a possibly-empty collection, so callers can iterate without a null check. Entries
 // that don't pass isValidPlan (e.g. hand-edited localStorage with a non-numeric rate) are
 // dropped rather than risking a NaN bill. Deliberately NOT filtered here: a TOU plan whose
@@ -110,7 +132,7 @@ export function savePlans(plans: Plan[], storage: Storage = defaultStorage()): S
 // bills (Compare.svelte) are responsible for excluding and surfacing invalid-coverage TOU plans
 // instead; the calc engine itself refuses to price one (calc/tou.ts throws CalcError).
 export function loadPlans(storage: Storage = defaultStorage()): Plan[] {
-  const plans = load<Plan[]>(PLANS_KEY, storage) ?? [];
+  const plans = load<Plan[]>(PLANS_KEY, storage, upgradePlans) ?? [];
   return Array.isArray(plans) ? plans.filter(isValidPlan) : [];
 }
 

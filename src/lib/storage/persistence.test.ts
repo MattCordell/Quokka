@@ -235,6 +235,76 @@ describe('persistence', () => {
     expect(loadPlans(storage)).toEqual([plan('plan-a')]);
   });
 
+  describe('data saved by version 1 (ADR-0019)', () => {
+    function saveV1(key: string, data: unknown) {
+      storage.setItem(key, JSON.stringify({ schemaVersion: 1, savedAt: 'x', data }));
+    }
+
+    function v1Plan(id: string, cl1Rate: number, cl2Rate: number) {
+      return {
+        ...plan(id),
+        supply: { generalCentsPerDay: 100, cl1CentsPerDay: 5, cl2CentsPerDay: 0 },
+        controlledLoad: { cl1RateCentsPerKwh: cl1Rate, cl2RateCentsPerKwh: cl2Rate },
+      };
+    }
+
+    it('keeps every saved plan, with one controlled load rate and supply charge', () => {
+      saveV1('quokka:plans', [v1Plan('plan-a', 20, 0), v1Plan('plan-b', 18, 22)]);
+
+      expect(loadPlans(storage)).toEqual([
+        plan('plan-a'),
+        { ...plan('plan-b'), controlledLoad: { rateCentsPerKwh: 22 } },
+      ]);
+    });
+
+    it('still drops a plan whose old rate was not a number', () => {
+      saveV1('quokka:plans', [
+        v1Plan('plan-a', 20, 0),
+        { ...v1Plan('plan-bad', 20, 0), controlledLoad: { cl1RateCentsPerKwh: 'oops' } },
+      ]);
+
+      expect(loadPlans(storage)).toEqual([plan('plan-a')]);
+    });
+
+    it('maps CL1 and CL2 registers to Controlled Load and leaves the rest', () => {
+      saveV1('quokka:mapping:A', {
+        nmi: 'A',
+        registers: { E1: 'General', E2: 'CL1', E3: 'CL2', B1: 'Generation', E4: 'Ignore' },
+      });
+
+      expect(loadMapping('A', storage)).toEqual({
+        nmi: 'A',
+        registers: {
+          E1: 'General',
+          E2: 'ControlledLoad',
+          E3: 'ControlledLoad',
+          B1: 'Generation',
+          E4: 'Ignore',
+        },
+      });
+    });
+
+    it('keeps saved usage as it was', () => {
+      saveV1('quokka:usage:A', usage('A'));
+      expect(loadUsage('A', storage)).toEqual(usage('A'));
+      expect(listStoredNmis(storage)).toEqual(['A']);
+    });
+
+    it('treats an unreadable mapping as absent rather than throwing', () => {
+      saveV1('quokka:mapping:A', null);
+      expect(loadMapping('A', storage)).toBeNull();
+    });
+
+    it('saves upgraded data as the current version', () => {
+      saveV1('quokka:plans', [v1Plan('plan-a', 20, 0)]);
+      savePlans(loadPlans(storage), storage);
+
+      const raw = JSON.parse(storage.getItem('quokka:plans') ?? '{}');
+      expect(raw.schemaVersion).toBe(2);
+      expect(raw.data).toEqual([plan('plan-a')]);
+    });
+  });
+
   it('keeps a shape-valid TOU plan whose Band Coverage has a gap, rather than silently deleting an authored plan', () => {
     const gappy = {
       ...touPlan('plan-tou-gap'),

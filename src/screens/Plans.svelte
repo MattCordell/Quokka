@@ -15,6 +15,7 @@
     parsePlanImport,
     planExportFilename,
     type ImportChoice,
+    type PlanImportIssueType,
     type PlanImportResult,
   } from '../lib/plan/transfer';
   import { downloadTextFile } from '../lib/download';
@@ -279,6 +280,11 @@
     downloadTextFile(planExportFilename([plan]), exportPlans([plan]));
   }
 
+  // Changes made to a plan that can still be imported; anything else is a reason it cannot.
+  function isNoteIssue(type: PlanImportIssueType): boolean {
+    return type !== 'plan-shape' && type !== 'band-coverage';
+  }
+
   function cancelImport() {
     importResult = null;
     importChoices = {};
@@ -387,7 +393,7 @@
                     {#each candidate.issues.filter((i) => i.type === 'plan-shape' || i.type === 'band-coverage') as issue, i (i)}
                       <p class="error" role="alert">{issue.message}</p>
                     {/each}
-                    {#each candidate.issues.filter((i) => i.type === 'inclusive-end-normalised' || i.type === 'unknown-field' || i.type === 'duplicate-id-in-file') as issue, i (i)}
+                    {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
                       <p class="note">{issue.message}</p>
                     {/each}
                   {:else}
@@ -397,7 +403,7 @@
                           .existingLabel}".
                       </p>
                     {/if}
-                    {#each candidate.issues.filter((i) => i.type === 'inclusive-end-normalised' || i.type === 'unknown-field' || i.type === 'duplicate-id-in-file') as issue, i (i)}
+                    {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
                       <p class="note">{issue.message}</p>
                     {/each}
                   {/if}
