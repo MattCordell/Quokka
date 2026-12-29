@@ -184,6 +184,19 @@ describe('importPlanFromEme: the review panel', () => {
     expect(result.emeUrl).toBe('https://www.energymadeeasy.gov.au/plan?id=ORI0000011MRE1');
     expect(result.message).toContain('enter the plan manually');
   });
+  it('refuses an interstate plan, keeping its link and manual entry', async () => {
+    const result = await importPlanFromEme(
+      'https://www.energymadeeasy.gov.au/plan?id=ORI0000012MRE1&postcode=2000',
+      plan('tou-plan-interstate.json'),
+    );
+    if (result.ok || result.kind !== 'unsupported') throw new Error('expected a refusal');
+    expect(result.reasons.map((r) => r.category)).toEqual(['availability']);
+    expect(result.message).toContain('Ausgrid network (Quokka compares Queensland plans');
+    expect(result.message).toContain('enter the plan manually');
+    expect(result.emeUrl).toBe(
+      'https://www.energymadeeasy.gov.au/plan?id=ORI0000012MRE1&postcode=2000',
+    );
+  });
 });
 
 describe('importPlanFromEme from a plan list', () => {

@@ -27,8 +27,17 @@ import {
   type TouDay,
   type TouPlan,
 } from '../plan/types';
+import { namesOtherNetworksOnly } from './distributors';
 import { knownKeys } from './fields';
-import { flag, otherDetails, uniqueFlags, type ImportFlag } from './flags';
+import {
+  flag,
+  listInWords,
+  networkNames,
+  otherDetails,
+  textList,
+  uniqueFlags,
+  type ImportFlag,
+} from './flags';
 import {
   FIELD_CL_DAILY_SUPPLY_CHARGE,
   FIELD_CL_UNIT_PRICE,
@@ -637,12 +646,6 @@ const DAY_NAMES: Record<TouDay, string> = {
   SUN: 'Sunday',
 };
 
-/** "a", "a and b" or "a, b and c". */
-function listInWords(items: string[]): string {
-  if (items.length < 2) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
 /** Days in week order, with a run of three or more written as "Monday to Friday". */
 function describeDays(days: TouDay[]): string {
   if (days.length === TOU_DAYS.length) return 'every day';
@@ -1000,6 +1003,24 @@ function periodReasons(period: Rec): ImportFlag[] {
 }
 
 /**
+ * Refuses a plan that names its distributors, none of them Energex or Ergon (#101). The CDS say a
+ * plan with no geography is not limited by area, and one whose distributor cannot be read is
+ * flagged, not refused.
+ */
+function areaReasons(geography: unknown): ImportFlag[] {
+  const listed = isRecord(geography) ? geography.distributors : undefined;
+  if (!namesOtherNetworksOnly(listed)) return [];
+  return [
+    flag('availability', {
+      what: 'Plan area',
+      details: [networkNames(textList(listed))],
+      // Not "outside Queensland": some Essential Energy plans are also sold to Queensland homes.
+      why: 'Quokka compares Queensland plans on the Energex and Ergon networks only',
+    }),
+  ];
+}
+
+/**
  * Every reason Quokka can name for not importing a plan, not only the first. The CDS allow a
  * tariff period of its own for demand charges, so those are told apart from seasonal periods.
  */
@@ -1158,7 +1179,9 @@ export function mapPlanDetail(body: unknown): MapResult {
     return fail('The response did not contain a usable tariff period.');
   }
 
-  const reasons = refusalReasons(contract, periods as Rec[]);
+  // The area is the first reason, because it applies whatever else is wrong with the plan. A
+  // malformed response has already kept its single error line (ADR-0018).
+  const reasons = [...areaReasons(data.geography), ...refusalReasons(contract, periods as Rec[])];
   const controlledLoad = mapControlledLoad(contract.controlledLoad);
   const feedIn = mapFeedIn(contract.solarFeedInTariff);
   const discounts = mapDiscounts(contract.discounts);
