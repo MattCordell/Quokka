@@ -190,14 +190,11 @@
               ? formatCents(result.bill.controlledLoadCents)
               : 'not applicable'}
           </dd>
-        </dl>
-        {#if result.bill.controlledLoadPricing === 'regularTariff'}
-          <p class="note">
-            Controlled load was priced on the regular tariff, because this plan has no controlled
-            load rate.
-          </p>
-        {/if}
-        <dl>
+          {#if result.bill.controlledLoadPricing === 'regularTariff'}
+            <dd class="note full-width">
+              Priced on the regular tariff: this plan has no controlled load rate
+            </dd>
+          {/if}
           <dt>Solar credit</dt>
           <dd>{formatCents(-result.bill.solarCreditCents)}</dd>
         </dl>
@@ -257,6 +254,11 @@
   dd {
     margin: 0;
     text-align: right;
+  }
+
+  dd.full-width {
+    grid-column: 1 / -1;
+    text-align: left;
   }
 
   .total-label {
