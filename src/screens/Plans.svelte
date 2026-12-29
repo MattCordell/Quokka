@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { loadPlans, savePlans } from '../lib/storage/persistence';
   import {
     DISCOUNT_COMPONENTS,
@@ -143,10 +144,33 @@
     clearEmeState();
   }
 
-  function startEdit(plan: Plan) {
+  async function startEdit(plan: Plan) {
     editingId = plan.id;
     form = planToForm(plan);
     clearEmeState();
+    await reveal(FORM_HEADING_ID);
+  }
+
+  async function cancelEdit() {
+    const id = editingId;
+    startCreate();
+    if (id !== null) await reveal(savedPlanHeadingId(id));
+  }
+
+  const FORM_HEADING_ID = 'plan-form-heading';
+  const SAVE_WARNING_ID = 'plan-save-warning';
+
+  function savedPlanHeadingId(planId: string): string {
+    return `saved-plan-${planId}`;
+  }
+
+  // The saved plans and the form can be more than a screen apart, so an action in one that shows
+  // its result in the other takes the user there. Focus moves too, for keyboard and screen reader.
+  async function reveal(targetId: string) {
+    await tick();
+    const target = document.getElementById(targetId);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
   }
 
   function clearEmeState() {
@@ -262,7 +286,7 @@
     saveWarning = result.ok ? null : result.message;
   }
 
-  function submitForm(event: SubmitEvent) {
+  async function submitForm(event: SubmitEvent) {
     event.preventDefault();
     if (!formValid) return;
 
@@ -294,6 +318,8 @@
 
     persist(next);
     startCreate();
+    // A failed save must not look like a saved plan, so show the warning instead.
+    await reveal(saveWarning ? SAVE_WARNING_ID : savedPlanHeadingId(plan.id));
   }
 
   function describeDiscounts(plan: Plan): string {
@@ -387,7 +413,9 @@
   </div>
 
   {#if saveWarning}
-    <p class="error" role="alert">Could not save plans on this device: {saveWarning}</p>
+    <p id={SAVE_WARNING_ID} class="error reveal-target" role="alert" tabindex="-1">
+      Could not save plans on this device: {saveWarning}
+    </p>
   {/if}
 
   <section class="card stack">
@@ -397,7 +425,7 @@
         {#each plans as p (p.id)}
           <li class="plan">
             <div class="plan-details">
-              <h4>{p.name}</h4>
+              <h4 id={savedPlanHeadingId(p.id)} class="reveal-target" tabindex="-1">{p.name}</h4>
               <p>{p.retailer}</p>
               <p class="note">
                 {p.type === 'flat_rate' ? 'Flat rate' : 'Time of use'} · Discounts: {describeDiscounts(
@@ -548,7 +576,7 @@
   </section>
 
   <form class="card stack plan-form" onsubmit={submitForm}>
-    <h3>
+    <h3 id={FORM_HEADING_ID} class="reveal-target" tabindex="-1">
       {editingId ? 'Edit plan' : form.type === 'flat_rate' ? 'New flat-rate plan' : 'New TOU plan'}
     </h3>
 
@@ -816,7 +844,7 @@
         {editingId ? 'Save changes' : 'Create plan'}
       </button>
       {#if editingId}
-        <button type="button" onclick={startCreate}>Cancel edit</button>
+        <button type="button" onclick={cancelEdit}>Cancel edit</button>
       {/if}
     </div>
   </form>
@@ -973,6 +1001,10 @@
 </section>
 
 <style>
+  .reveal-target {
+    scroll-margin-top: var(--space-5);
+  }
+
   /* Grouping only: the legend is enough, so there is no second box inside the first. */
   fieldset.plain {
     padding: 0;
