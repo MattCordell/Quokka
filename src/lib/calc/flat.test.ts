@@ -241,7 +241,7 @@ describe('computeFlatBill discounts', () => {
 
     const bill = computeFlatBill(plan, usage, mapping, period);
 
-    // general 200 + cl1 100 = 300 usage base; 10% = 30
+    // general 200 + controlled load 100 = 300 usage base; 10% = 30
     expect(bill.discountLines[0].baseCents).toBe(300);
     expect(bill.guaranteedDiscountCents).toBe(30);
   });
