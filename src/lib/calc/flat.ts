@@ -25,13 +25,10 @@ export function priceFlatBill(
   period: Period,
   extrapolation: Bill['extrapolation'] = null,
 ): Bill {
-  const {
-    supplyCents,
-    controlledLoadApplicable,
-    controlledLoadCents,
-    controlledLoadCircuits,
-    solarCreditCents,
-  } = priceSupplyClSolar(plan, agg, days);
+  const charges = priceSupplyClSolar(plan, agg, days, () => ({
+    cents: agg.kwhByCategory.ControlledLoad * plan.usage.generalRateCentsPerKwh,
+  }));
+  const { supplyCents, controlledLoadCents, solarCreditCents } = charges;
 
   const generalUsageCents = agg.kwhByCategory.General * plan.usage.generalRateCentsPerKwh;
 
@@ -49,12 +46,8 @@ export function priceFlatBill(
     planId: plan.id,
     period,
     daysInPeriod: days,
-    supplyCents,
+    ...charges,
     generalUsageCents,
-    controlledLoadApplicable,
-    controlledLoadCents,
-    controlledLoadCircuits,
-    solarCreditCents,
     ...totals,
     discountLines: discounts.lines,
     hasNonActualReads: agg.hasNonActualReads,

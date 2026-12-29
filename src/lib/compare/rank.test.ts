@@ -30,6 +30,7 @@ function bill(
     generalUsageCents: 0,
     controlledLoadApplicable: false,
     controlledLoadCents: 0,
+    controlledLoadPricing: 'controlledLoadRate',
     controlledLoadCircuits: 0,
     solarCreditCents: 0,
     preDiscountCents: guaranteedTotalCents,

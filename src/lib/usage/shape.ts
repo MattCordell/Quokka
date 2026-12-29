@@ -14,7 +14,7 @@ export function averageDayShape(register: Register): number[] {
 }
 
 /**
- * Folds `aggregateGeneralWeek`'s day-of-week map down to a 24-length kWh-by-hour-of-day profile
+ * Folds `aggregateWeek`'s day-of-week map down to a 24-length kWh-by-hour-of-day profile
  * (the Compare usage-shape chart, PRD §7.6). Each slot's kWh is attributed wholly to the hour
  * containing its *start* minute — the only well-defined choice for an interval whose length
  * doesn't divide 60 (e.g. 18 min, which the parser permits) — so the array always sums to the

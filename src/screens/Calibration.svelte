@@ -104,6 +104,16 @@
         />
       </label>
       <label>
+        Number of controlled load circuits
+        <input
+          type="number"
+          min="1"
+          step="1"
+          bind:value={calibrationState.form.controlledLoadCircuits}
+          required={calibrationState.form.controlledLoadKwh !== null}
+        />
+      </label>
+      <label>
         Solar feed-in (kWh)
         <input
           type="number"
@@ -171,12 +181,23 @@
           <dd>{formatCents(result.bill.supplyCents)}</dd>
           <dt>General usage</dt>
           <dd>{formatCents(result.bill.generalUsageCents)}</dd>
-          <dt>Controlled Load</dt>
+          <dt>
+            Controlled Load{#if result.bill.controlledLoadCircuits > 1}
+              ({result.bill.controlledLoadCircuits} circuits){/if}
+          </dt>
           <dd>
             {result.bill.controlledLoadApplicable
               ? formatCents(result.bill.controlledLoadCents)
               : 'not applicable'}
           </dd>
+        </dl>
+        {#if result.bill.controlledLoadPricing === 'regularTariff'}
+          <p class="note">
+            Controlled load was priced on the regular tariff, because this plan has no controlled
+            load rate.
+          </p>
+        {/if}
+        <dl>
           <dt>Solar credit</dt>
           <dd>{formatCents(-result.bill.solarCreditCents)}</dd>
         </dl>
