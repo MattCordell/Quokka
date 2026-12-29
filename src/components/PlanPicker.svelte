@@ -168,7 +168,9 @@
               </label>
             {/each}
           </fieldset>
-          <p class="note">Prices include GST. Each version ends with its Energy Made Easy plan ID.</p>
+          <p class="note">
+            Prices include GST. Each version ends with its Energy Made Easy plan ID.
+          </p>
         {/if}
       {/if}
 
