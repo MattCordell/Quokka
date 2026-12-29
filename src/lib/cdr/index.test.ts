@@ -88,6 +88,16 @@ describe('importPlanFromEme', () => {
       expect(fetchFn.mock.calls[0][0]).toContain('/agl/');
     });
 
+    it.each(['', 'not-a-retailer', '../origin', 'AGL'])(
+      'refuses the brand path "%s", which is not in the table, without calling the network',
+      async (brandPath) => {
+        const fetchFn = respond(new Response('{}'));
+        const result = await importPlanFromEme(UNKNOWN_ID, fetchFn, brandPath);
+        expect(result).toMatchObject({ ok: false, kind: 'unknown-retailer' });
+        expect(fetchFn).not.toHaveBeenCalled();
+      },
+    );
+
     it('says after a 404 that the plan may belong to a different retailer', async () => {
       const result = await importPlanFromEme(
         UNKNOWN_ID,
