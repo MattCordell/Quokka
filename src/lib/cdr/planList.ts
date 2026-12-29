@@ -256,6 +256,10 @@ export interface LoadVersionsOptions {
   onProgress?: (done: number) => void;
 }
 
+/** Loadable versions first, then by label. */
+const compareVersions = (a: PlanVersion, b: PlanVersion) =>
+  Number(b.loaded) - Number(a.loaded) || compareText(a.label, b.label);
+
 /**
  * Describes every plan in a same-named group, fetching at most `DETAIL_CONCURRENCY` details at a
  * time. A plan whose details fail to load is still returned, with the reason. Loadable plans come
@@ -279,7 +283,19 @@ export async function loadPlanVersions(
   }
   await Promise.all(Array.from({ length: DETAIL_CONCURRENCY }, worker));
 
-  return found.sort((a, b) => Number(b.loaded) - Number(a.loaded) || compareText(a.label, b.label));
+  return found.sort(compareVersions);
+}
+
+/** Fetches again only the versions whose details did not load, and keeps the rest as they are. */
+export async function retryPlanVersions(
+  brandPath: string,
+  current: readonly PlanVersion[],
+  options: LoadVersionsOptions = {},
+): Promise<PlanVersion[]> {
+  const failed = current.filter((v) => !v.loaded).map((v) => v.planId);
+  const retried = await loadPlanVersions(brandPath, failed, options);
+  const byId = new Map(retried.map((v) => [v.planId, v]));
+  return current.map((v) => byId.get(v.planId) ?? v).sort(compareVersions);
 }
 
 /**

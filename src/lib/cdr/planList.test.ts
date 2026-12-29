@@ -8,6 +8,7 @@ import {
   latestOnly,
   loadPlanList,
   loadPlanVersions,
+  retryPlanVersions,
 } from './planList';
 
 function fixture(name: string): Record<string, unknown> {
@@ -272,6 +273,44 @@ describe('loadPlanVersions', () => {
     });
     await loadPlanVersions('origin', ids, { fetchFn, signal: controller.signal });
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('retryPlanVersions', () => {
+  const ids = ['ORI0@EME', 'ORI1@EME', 'ORI2@EME'];
+  const good = () => new Response(JSON.stringify(fixture('single-rate-plan')));
+  const failing =
+    (...down: string[]): FetchFn =>
+    async (url) =>
+      down.some((bad) => url.includes(bad)) ? new Response('', { status: 500 }) : good();
+
+  it('fetches only the versions that failed, and keeps the others', async () => {
+    const current = await loadPlanVersions('origin', ids, { fetchFn: failing('ORI0', 'ORI2') });
+    const fetchFn = vi.fn<FetchFn>(failing('ORI2'));
+    const onProgress = vi.fn();
+    const versions = await retryPlanVersions('origin', current, { fetchFn, onProgress });
+    expect(fetchFn.mock.calls.map(([url]) => url.split('/').at(-1)).sort()).toEqual([
+      'ORI0%40EME',
+      'ORI2%40EME',
+    ]);
+    expect(onProgress).toHaveBeenLastCalledWith(2);
+    // Loadable versions come first again once one recovers.
+    expect(versions.map((v) => [v.planId, v.loaded])).toEqual([
+      ['ORI0@EME', true],
+      ['ORI1@EME', true],
+      ['ORI2@EME', false],
+    ]);
+  });
+
+  it('keeps every version when the retry is cancelled', async () => {
+    const current = await loadPlanVersions('origin', ids, { fetchFn: failing(...ids) });
+    const controller = new AbortController();
+    controller.abort();
+    const versions = await retryPlanVersions('origin', current, {
+      fetchFn: failing(),
+      signal: controller.signal,
+    });
+    expect(versions).toEqual(current);
   });
 });
 
