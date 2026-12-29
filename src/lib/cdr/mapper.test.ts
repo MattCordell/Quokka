@@ -1283,6 +1283,14 @@ describe('mapPlanDetail: discounts', () => {
     },
   );
 
+  it('ends the sentence when the description has no full stop', () => {
+    const entry = discount('D', '0.03', { type: 'CONDITIONAL' });
+    entry.description = 'For members of the example club';
+    expect(mapOk(withDiscounts([entry])).notes).toContain(
+      CONDITIONAL_NOTE('D', 3, 'The plan says: "For members of the example club".'),
+    );
+  });
+
   it('says so when a conditional discount does not state its condition', () => {
     const result = mapOk(withDiscounts([discount('D', '0.03', { type: 'CONDITIONAL' })]));
     expect(result.notes).toContain(CONDITIONAL_NOTE('D', 3, NO_CONDITION));
