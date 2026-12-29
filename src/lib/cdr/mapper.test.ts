@@ -1231,7 +1231,23 @@ describe('mapPlanDetail: solar feed-in', () => {
       const result = steps(both, both);
 
       expect(result.plan.feedInRateCentsPerKwh).toBe(0);
-      expect(result.notImported).toEqual(ONLY_CAPPED);
+      // The plan does publish an uncapped rate, so the reason is the times, not the caps.
+      expect(result.notImported).toEqual([
+        expect.stringContaining(
+          'Quokka could not read when a capped rate applies, so the price above the cap is unknown',
+        ),
+        FEED_IN_LEFT,
+      ]);
+    });
+
+    it('leaves the rate at 0 for an unread capped step, even beside a single tariff', () => {
+      const unread = timeVarying('Solar', '0.1000');
+      unread.timeVaryingTariffs[0].rates[0].volume = 30;
+      unread.timeVaryingTariffs[0].timeVariations = [at('4pm', '9pm')];
+
+      const result = mapOk(withFeedIn([unread, fit('Anytime', '0.0500')]));
+
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
     });
 
     it('does not gather a single tariff and an all-week time-varying one', () => {
