@@ -13,7 +13,8 @@ const FEED_IN = 'electricityContract.solarFeedInTariff[]';
 const LINK = 'a link to the retailer’s own pages';
 const LABEL = 'a label; the price under it is read separately';
 const BLOCK_PERIOD = 'the period for stepped rates, which are flagged when present';
-// Quokka compares Queensland plans. In a state with daylight saving, the two would differ.
+// In a state with daylight saving the two would differ, so a plan for another state is refused
+// (#101). One that names no distributor is taken to be a Queensland plan.
 const TIME_ZONE = 'Queensland has no daylight saving, so LOCAL and AEST agree there';
 
 export const DESCRIPTIVE_FIELDS: Readonly<Record<string, string>> = {

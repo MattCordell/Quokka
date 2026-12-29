@@ -2029,3 +2029,81 @@ describe('the review flags of a refused plan', () => {
     expect(mapRefused(body).notImported).not.toContain(FEED_IN_LEFT);
   });
 });
+
+describe('plans outside Queensland (#101)', () => {
+  const outside = (networks: string) =>
+    `Plan area: ${networks} network (outside Queensland, and Quokka compares Queensland plans only)`;
+  const UNREAD = 'Plan area: distributor could not be read (Quokka does not check your address)';
+
+  const forDistributors = (distributors: unknown) => {
+    const body = minimalSingleRate();
+    body.data.geography = { distributors };
+    return body;
+  };
+
+  it('refuses a single-rate plan and names its distributor', () => {
+    const result = mapRefused(forDistributors(['Ausgrid']));
+    expect(result.reasons).toEqual([outside('Ausgrid')]);
+    expect(result.message).toBe(`${outside('Ausgrid')}. Check the retailer's plan documents.`);
+  });
+
+  it('refuses a time-of-use plan, and still lists its area', () => {
+    const result = mapRefused(readFixture('tou-plan-interstate.json'));
+    expect(result.reasons).toEqual([outside('Ausgrid')]);
+    expect(result.notImported).toContain(
+      'Plan area: Ausgrid network, only postcodes 2000 (Quokka does not check your address)',
+    );
+  });
+
+  it('names every distributor the plan lists', () => {
+    expect(mapRefused(forDistributors(['Ausgrid', 'Endeavour'])).reasons).toEqual([
+      outside('Ausgrid and Endeavour'),
+    ]);
+  });
+
+  it('puts the area first among several reasons, and keeps the other flags', () => {
+    const body = readFixture('refused-stepped-banded.json');
+    body.data.geography.distributors = ['Ausgrid'];
+    const result = mapRefused(body);
+    expect(result.reasons).toHaveLength(3);
+    expect(result.reasons[0]).toBe(outside('Ausgrid'));
+    expect(result.notImported).toContain(
+      'Fee "Disconnect move out": $25.00, fixed fee (not included in bills)',
+    );
+  });
+
+  it.each([['Energex'], ['ENERGEX'], ['Ergon'], [' ergon ']])(
+    'imports a plan for %j, in any letter case',
+    (name) => {
+      mapOk(forDistributors([name]));
+    },
+  );
+
+  it('imports a plan that lists a Queensland distributor beside an interstate one', () => {
+    mapOk(forDistributors(['Essential', 'Energex']));
+  });
+
+  it('imports a plan with no geography, which the CDS say is not limited by area', () => {
+    expect(mapOk(minimalSingleRate()).notImported).toEqual([]);
+  });
+
+  it.each([
+    ['an empty list', []],
+    ['no list', undefined],
+    ['a value that is not a list', 'Ausgrid'],
+    ['entries that are not text', [{ name: 'Ausgrid' }]],
+    ['blank text', ['  ']],
+  ])('imports a plan with %s of distributors, and says it could not be read', (_n, listed) => {
+    const body = forDistributors(listed);
+    body.data.geography.includedPostcodes = ['4000'];
+    expect(mapOk(body).notImported).toEqual([
+      'Plan area: distributor could not be read, only postcodes 4000 (Quokka does not check your address)',
+    ]);
+  });
+
+  it('says the distributor could not be read when the geography is empty', () => {
+    const body = minimalSingleRate();
+    body.data.geography = {};
+    expect(mapOk(body).notImported).toEqual([UNREAD]);
+  });
+});
