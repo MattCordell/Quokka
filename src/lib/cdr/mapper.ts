@@ -641,9 +641,13 @@ function unpricedUnitsReason(lists: FeedInPriceList[]): string | null {
   }
   const capped = [...steps].filter(([, rates]) => rates.every((r) => isPresent(r.volume)));
   if (capped.length === 0) return null;
-  // A window is its own key when its hours could not be read, so its partner cannot be found.
-  const unread = capped.some(([key]) => typeof key !== 'string');
-  const why = unread ? 'Quokka could not read when a capped rate applies' : 'only capped rates';
+  // A window with unread hours is its own key, so it and its partner cannot find each other. Either
+  // one may be the unread one. Single tariffs need no hours to be gathered.
+  const unread =
+    capped.some(([key]) => typeof key !== 'string') ||
+    (capped.some(([key]) => key !== 'single') &&
+      lists.some((list) => list.hours === null && list.rates.some((r) => !isPresent(r.volume))));
+  const why = unread ? 'Quokka could not read when some rates apply' : 'only capped rates';
   return `${why}, so the price above the cap is unknown`;
 }
 

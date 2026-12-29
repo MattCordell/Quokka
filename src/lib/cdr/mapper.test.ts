@@ -1150,10 +1150,12 @@ describe('mapPlanDetail: solar feed-in', () => {
       uncapped.timeVaryingTariffs[0].timeVariations = uncappedAt;
       return mapOk(withFeedIn([capped, uncapped]));
     }
-    const ONLY_CAPPED = [
-      expect.stringContaining('only capped rates, so the price above the cap is unknown'),
+    const leftAtZeroBecause = (why: string) => [
+      expect.stringContaining(`${why}, so the price above the cap is unknown`),
       FEED_IN_LEFT,
     ];
+    const ONLY_CAPPED = leftAtZeroBecause('only capped rates');
+    const UNREAD_TIMES = leftAtZeroBecause('Quokka could not read when some rates apply');
 
     it('gathers an all-day step with no times and one written 00:00 to 23:59', () => {
       const result = steps([at()], [at('00:00', '23:59')]);
@@ -1232,12 +1234,27 @@ describe('mapPlanDetail: solar feed-in', () => {
 
       expect(result.plan.feedInRateCentsPerKwh).toBe(0);
       // The plan does publish an uncapped rate, so the reason is the times, not the caps.
-      expect(result.notImported).toEqual([
-        expect.stringContaining(
-          'Quokka could not read when a capped rate applies, so the price above the cap is unknown',
-        ),
-        FEED_IN_LEFT,
-      ]);
+      expect(result.notImported).toEqual(UNREAD_TIMES);
+    });
+
+    it.each([
+      ['capped', [at('4pm', '9pm')], [at('16:00', '21:00')]],
+      ['uncapped', [at('16:00', '21:00')], [at('4pm', '9pm')]],
+    ])('gives unread times as the reason when only the %s step has them', (_name, a, b) => {
+      const result = steps(a, b);
+
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notImported).toEqual(UNREAD_TIMES);
+    });
+
+    it('does not blame unread times when only single tariffs are capped', () => {
+      const capped = fit('Capped', '0.1000');
+      capped.singleTariff.rates[0].volume = 30;
+      const unread = timeVarying('Solar', '0.0600');
+      unread.timeVaryingTariffs[0].timeVariations = [at('4pm', '9pm')];
+
+      // Single tariffs need no times to be gathered, so the unread ones could not be a partner.
+      expect(mapOk(withFeedIn([capped, unread])).notImported).toEqual(ONLY_CAPPED);
     });
 
     it('leaves the rate at 0 for an unread capped step, even beside a single tariff', () => {
