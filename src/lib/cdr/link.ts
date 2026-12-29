@@ -7,6 +7,7 @@
  */
 
 const SUFFIX = '@EME';
+const PLAN_PAGE = 'https://www.energymadeeasy.gov.au/plan';
 // Real EME ids look like ORI1133160MRE2. The prefix (first 3 chars) identifies the retailer.
 const ID_PATTERN = /^[A-Z0-9]{4,}$/;
 const PREFIX_LENGTH = 3;
@@ -48,6 +49,14 @@ function extractRawId(input: string): string | null {
     return new URLSearchParams(query).get('id');
   }
   return trimmed;
+}
+
+/**
+ * The plan's page on Energy Made Easy. Built from the normalised id and a fixed host, so pasted
+ * text never becomes a link target.
+ */
+export function emePlanUrl(emeId: string): string {
+  return `${PLAN_PAGE}?id=${encodeURIComponent(emeId)}`;
 }
 
 /** Normalised CDR plan ID for a bare id or an EME link. */

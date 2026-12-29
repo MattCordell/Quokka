@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePlanLink } from './link';
+import { emePlanUrl, parsePlanLink } from './link';
 
 function ok(input: string) {
   const result = parsePlanLink(input);
@@ -66,5 +66,13 @@ describe('parsePlanLink', () => {
     'ORI1133160MRE2%',
   ])('rejects %j', (input) => {
     expect(parsePlanLink(input).ok).toBe(false);
+  });
+});
+
+describe('emePlanUrl', () => {
+  it('points at the plan page on the fixed EME host', () => {
+    expect(emePlanUrl('ORI0000001MRE1')).toBe(
+      'https://www.energymadeeasy.gov.au/plan?id=ORI0000001MRE1',
+    );
   });
 });

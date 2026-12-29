@@ -160,3 +160,26 @@ describe('importPlanFromEme', () => {
     if (!result.ok) expect(result.message).toContain('enter the plan manually');
   });
 });
+
+describe('importPlanFromEme: the review panel', () => {
+  const plan = (name: string) => respond(new Response(fixtureText(name), { status: 200 }));
+
+  it('links an imported plan to its page, built from the id and not from the pasted text', async () => {
+    const result = await importPlanFromEme(
+      'javascript:alert(1)//?id=ori0000010mre1%40eme&postcode=4000',
+      plan('single-rate-many-flags.json'),
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(result.emeUrl).toBe('https://www.energymadeeasy.gov.au/plan?id=ORI0000010MRE1');
+  });
+
+  it('carries the reasons, flags and link of a refused plan', async () => {
+    const result = await importPlanFromEme('ORI0000011MRE1', plan('refused-stepped-banded.json'));
+    if (result.ok || result.kind !== 'unsupported') throw new Error('expected a refusal');
+    expect(result.reasons.map((r) => r.category)).toEqual(['banded-supply', 'stepped']);
+    expect(result.notImported.map((f) => f.category)).toEqual(['fee', 'availability']);
+    expect(result.planName).toBe('Example Stepped Saver');
+    expect(result.emeUrl).toBe('https://www.energymadeeasy.gov.au/plan?id=ORI0000011MRE1');
+    expect(result.message).toContain('enter the plan manually');
+  });
+});
