@@ -2032,7 +2032,7 @@ describe('the review flags of a refused plan', () => {
 
 describe('plans outside Queensland (#101)', () => {
   const outside = (networks: string) =>
-    `Plan area: ${networks} network (outside Queensland, and Quokka compares Queensland plans only)`;
+    `Plan area: ${networks} (Quokka compares Queensland plans on the Energex and Ergon networks only)`;
   const UNREAD = 'Plan area: distributor could not be read (Quokka does not check your address)';
 
   const forDistributors = (distributors: unknown) => {
@@ -2043,21 +2043,28 @@ describe('plans outside Queensland (#101)', () => {
 
   it('refuses a single-rate plan and names its distributor', () => {
     const result = mapRefused(forDistributors(['Ausgrid']));
-    expect(result.reasons).toEqual([outside('Ausgrid')]);
-    expect(result.message).toBe(`${outside('Ausgrid')}. Check the retailer's plan documents.`);
+    expect(result.reasons).toEqual([outside('Ausgrid network')]);
+    expect(result.message).toBe(
+      `${outside('Ausgrid network')}. Check the retailer's plan documents.`,
+    );
   });
 
   it('refuses a time-of-use plan, and still lists its area', () => {
     const result = mapRefused(readFixture('tou-plan-interstate.json'));
-    expect(result.reasons).toEqual([outside('Ausgrid')]);
+    expect(result.reasons).toEqual([outside('Ausgrid network')]);
     expect(result.notImported).toContain(
       'Plan area: Ausgrid network, only postcodes 2000 (Quokka does not check your address)',
     );
   });
 
   it('names every distributor the plan lists', () => {
-    expect(mapRefused(forDistributors(['Ausgrid', 'Endeavour'])).reasons).toEqual([
-      outside('Ausgrid and Endeavour'),
+    const essential = [
+      'Essential Energy',
+      'Essential Energy Standard',
+      'Essential Energy Far West',
+    ];
+    expect(mapRefused(forDistributors(essential)).reasons).toEqual([
+      outside('Essential Energy, Essential Energy Standard and Essential Energy Far West networks'),
     ]);
   });
 
@@ -2066,7 +2073,7 @@ describe('plans outside Queensland (#101)', () => {
     body.data.geography.distributors = ['Ausgrid'];
     const result = mapRefused(body);
     expect(result.reasons).toHaveLength(3);
-    expect(result.reasons[0]).toBe(outside('Ausgrid'));
+    expect(result.reasons[0]).toBe(outside('Ausgrid network'));
     expect(result.notImported).toContain(
       'Fee "Disconnect move out": $25.00, fixed fee (not included in bills)',
     );

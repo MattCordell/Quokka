@@ -191,7 +191,7 @@ describe('importPlanFromEme: the review panel', () => {
     );
     if (result.ok || result.kind !== 'unsupported') throw new Error('expected a refusal');
     expect(result.reasons.map((r) => r.category)).toEqual(['availability']);
-    expect(result.message).toContain('Ausgrid network (outside Queensland');
+    expect(result.message).toContain('Ausgrid network (Quokka compares Queensland plans');
     expect(result.message).toContain('enter the plan manually');
     expect(result.emeUrl).toBe(
       'https://www.energymadeeasy.gov.au/plan?id=ORI0000012MRE1&postcode=2000',

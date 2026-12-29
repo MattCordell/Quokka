@@ -1012,8 +1012,9 @@ function areaReasons(geography: unknown): ImportFlag[] {
   return [
     flag('availability', {
       what: 'Plan area',
-      details: [`${networks.join(' and ')} network`],
-      why: 'outside Queensland, and Quokka compares Queensland plans only',
+      details: [`${listInWords(networks)} network${networks.length > 1 ? 's' : ''}`],
+      // Not "outside Queensland": some Essential Energy plans are also sold to Queensland homes.
+      why: 'Quokka compares Queensland plans on the Energex and Ergon networks only',
     }),
   ];
 }
