@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { loadPlans, savePlans } from '../lib/storage/persistence';
   import {
     DISCOUNT_COMPONENTS,
@@ -143,10 +144,33 @@
     clearEmeState();
   }
 
-  function startEdit(plan: Plan) {
+  async function startEdit(plan: Plan) {
     editingId = plan.id;
     form = planToForm(plan);
     clearEmeState();
+    await reveal(FORM_HEADING_ID);
+  }
+
+  async function cancelEdit() {
+    const id = editingId;
+    startCreate();
+    if (id !== null) await reveal(savedPlanHeadingId(id));
+  }
+
+  const FORM_HEADING_ID = 'plan-form-heading';
+  const SAVE_WARNING_ID = 'plan-save-warning';
+
+  function savedPlanHeadingId(planId: string): string {
+    return `saved-plan-${planId}`;
+  }
+
+  // The saved plans and the form can be more than a screen apart, so an action in one that shows
+  // its result in the other takes the user there. Focus moves too, for keyboard and screen reader.
+  async function reveal(targetId: string) {
+    await tick();
+    const target = document.getElementById(targetId);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
   }
 
   function clearEmeState() {
@@ -262,7 +286,7 @@
     saveWarning = result.ok ? null : result.message;
   }
 
-  function submitForm(event: SubmitEvent) {
+  async function submitForm(event: SubmitEvent) {
     event.preventDefault();
     if (!formValid) return;
 
@@ -294,6 +318,8 @@
 
     persist(next);
     startCreate();
+    // A failed save must not look like a saved plan, so show the warning instead.
+    await reveal(saveWarning ? SAVE_WARNING_ID : savedPlanHeadingId(plan.id));
   }
 
   function describeDiscounts(plan: Plan): string {
@@ -380,151 +406,90 @@
   }
 </script>
 
-<section>
-  <h2>Plans</h2>
-  <p>All rates are GST-inclusive.</p>
+<section class="stack loose">
+  <div>
+    <h2>Plans</h2>
+    <p class="note">All rates are GST-inclusive.</p>
+  </div>
 
   {#if saveWarning}
-    <p class="error" role="alert">Could not save plans on this device: {saveWarning}</p>
+    <p id={SAVE_WARNING_ID} class="error reveal-target" role="alert" tabindex="-1">
+      Could not save plans on this device: {saveWarning}
+    </p>
   {/if}
 
-  <section class="transfer">
-    <h3>Import / export</h3>
-    <button type="button" onclick={exportAll} disabled={plans.length === 0}>
-      Export all plans
-    </button>
-    <label>
-      Import plans from a JSON file
-      <input type="file" accept=".json,application/json" onchange={onImportFileChange} />
-    </label>
-
-    {#if importError}
-      <p class="error" role="alert">{importError}</p>
-    {/if}
-
-    {#if importResult}
-      <div class="import-review">
-        <fieldset>
-          <legend>Import mode</legend>
-          <label class="inline">
-            <input type="radio" name="importMode" value="merge" bind:group={importMode} />
-            Merge into library
-          </label>
-          <label class="inline">
-            <input type="radio" name="importMode" value="replace" bind:group={importMode} />
-            Replace whole library
-          </label>
-        </fieldset>
-
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Retailer</th>
-              <th>Type</th>
-              <th>Status</th>
-              <th><span class="sr-only">Choice</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each importResult.candidates as candidate (candidate.sourceIndex)}
-              <tr>
-                <td>{candidate.plan.name || '(unnamed)'}</td>
-                <td>{candidate.plan.retailer || '(unknown)'}</td>
-                <td>{candidate.plan.type === 'flat_rate' ? 'Flat rate' : 'Time of use'}</td>
-                <td>
-                  {#if !candidate.importable}
-                    {#each candidate.issues.filter((i) => i.type === 'plan-shape' || i.type === 'band-coverage') as issue, i (i)}
-                      <p class="error" role="alert">{issue.message}</p>
-                    {/each}
-                    {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
-                      <p class="note">{issue.message}</p>
-                    {/each}
-                  {:else}
-                    {#if candidate.collision}
-                      <p class="note">
-                        Collides (by {candidate.collision.kind}) with "{candidate.collision
-                          .existingLabel}".
-                      </p>
-                    {/if}
-                    {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
-                      <p class="note">{issue.message}</p>
-                    {/each}
-                  {/if}
-                </td>
-                <td>
-                  {#if candidate.importable && candidate.collision && importMode === 'merge'}
-                    <fieldset class="choice">
-                      <legend class="sr-only">Choice for {candidate.plan.name}</legend>
-                      <label class="inline">
-                        <input
-                          type="radio"
-                          name="importChoice{candidate.sourceIndex}"
-                          value="skip"
-                          bind:group={importChoices[candidate.sourceIndex]}
-                        />
-                        Skip
-                      </label>
-                      <label class="inline">
-                        <input
-                          type="radio"
-                          name="importChoice{candidate.sourceIndex}"
-                          value="keep-both"
-                          bind:group={importChoices[candidate.sourceIndex]}
-                        />
-                        Keep both
-                      </label>
-                      <label class="inline">
-                        <input
-                          type="radio"
-                          name="importChoice{candidate.sourceIndex}"
-                          value="overwrite"
-                          bind:group={importChoices[candidate.sourceIndex]}
-                        />
-                        Overwrite
-                      </label>
-                    </fieldset>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-
-        {#if importMode === 'merge'}
-          <button
-            type="button"
-            onclick={confirmMergeImport}
-            disabled={!importResult.candidates.some((c) => c.importable)}
-          >
-            Import
-          </button>
-        {:else if confirmingReplace}
-          <p class="note">
-            {importResult.candidates.filter((c) => c.importable).length} imported plans will replace your
-            {plans.length} saved plans.
-          </p>
-          <button type="button" onclick={confirmReplaceImport}>Confirm replace</button>
-          <button type="button" onclick={() => (confirmingReplace = false)}>Cancel</button>
-        {:else}
-          <button
-            type="button"
-            onclick={() => (confirmingReplace = true)}
-            disabled={!importResult.candidates.some((c) => c.importable)}
-          >
-            Replace whole library
-          </button>
-        {/if}
-
-        <button type="button" onclick={cancelImport}>Cancel import</button>
-      </div>
+  <section class="card stack">
+    <h3>Saved plans</h3>
+    {#if plans.length > 0}
+      <ul class="plan-list">
+        {#each plans as p (p.id)}
+          <li class="plan">
+            <div class="plan-details">
+              <h4 id={savedPlanHeadingId(p.id)} class="reveal-target" tabindex="-1">{p.name}</h4>
+              <p>{p.retailer}</p>
+              <p class="note">
+                {p.type === 'flat_rate' ? 'Flat rate' : 'Time of use'} · Discounts: {describeDiscounts(
+                  p,
+                )}
+              </p>
+            </div>
+            <!-- Each name starts with the button's own text, so speech input still matches it. -->
+            <div class="actions">
+              <button type="button" aria-label="Edit {p.name}" onclick={() => startEdit(p)}>
+                Edit
+              </button>
+              <button
+                type="button"
+                aria-label="Duplicate {p.name}"
+                onclick={() => duplicatePlan(p)}
+              >
+                Duplicate
+              </button>
+              <button type="button" aria-label="Export {p.name}" onclick={() => exportOne(p)}>
+                Export
+              </button>
+              {#if confirmingDeleteId === p.id}
+                <button
+                  type="button"
+                  class="danger solid"
+                  aria-label="Confirm delete of {p.name}"
+                  onclick={() => deletePlan(p.id)}
+                >
+                  Confirm delete
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancel delete of {p.name}"
+                  onclick={() => (confirmingDeleteId = null)}
+                >
+                  Cancel
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="danger"
+                  aria-label="Delete {p.name}"
+                  onclick={() => (confirmingDeleteId = p.id)}
+                >
+                  Delete
+                </button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p>
+        No plans saved yet. Import one from Energy Made Easy, or enter the rates from a plan or bill
+        in the form below.
+      </p>
     {/if}
   </section>
 
-  <section class="eme-import">
+  <section class="card stack">
     <h3>Import from Energy Made Easy</h3>
-    <form onsubmit={importFromEme}>
-      <label>
+    <form class="stack" onsubmit={importFromEme}>
+      <label class="field">
         Energy Made Easy plan link or plan ID
         <input
           type="text"
@@ -533,9 +498,11 @@
           required
         />
       </label>
-      <button type="submit" disabled={emeBusy}>
-        {emeBusy ? 'Importing…' : 'Import plan'}
-      </button>
+      <div class="actions">
+        <button type="submit" class="primary" disabled={emeBusy}>
+          {emeBusy ? 'Importing…' : 'Import plan'}
+        </button>
+      </div>
     </form>
     <p class="note">
       Single-rate and time-of-use plans with the same rates all year. The plan opens in the form
@@ -549,15 +516,17 @@
         <p class="error" role="alert">{emeError}</p>
       {/if}
       {#if emePending}
-        <div class="eme-review" role="alert">
+        <div class="banner stack" role="alert">
           <p>
             Replacing the form below loses any unsaved changes. Use the imported plan "{emePending
               .plan.name}" instead?
           </p>
-          <button type="button" onclick={() => applyEmeImport(emePending!)}>
-            Replace the form
-          </button>
-          <button type="button" onclick={() => (emePending = null)}>Keep my changes</button>
+          <div class="actions">
+            <button type="button" class="danger" onclick={() => applyEmeImport(emePending!)}>
+              Replace the form
+            </button>
+            <button type="button" onclick={() => (emePending = null)}>Keep my changes</button>
+          </div>
         </div>
       {/if}
       <p class="sr-only">{emeAnnouncement}</p>
@@ -587,7 +556,7 @@
         flags={emeReview.notImported}
       >
         {#if coverage && !coverage.ok}
-          <p role="alert">
+          <p class="error" role="alert">
             The time bands have problems, listed under the bands below. Fix them before you can
             create the plan.
           </p>
@@ -606,220 +575,256 @@
     {/if}
   </section>
 
-  <form onsubmit={submitForm}>
-    <h3>
+  <form class="card stack plan-form" onsubmit={submitForm}>
+    <h3 id={FORM_HEADING_ID} class="reveal-target" tabindex="-1">
       {editingId ? 'Edit plan' : form.type === 'flat_rate' ? 'New flat-rate plan' : 'New TOU plan'}
     </h3>
 
-    <label>
+    <label class="field">
       Plan name
       <input type="text" bind:value={form.name} required />
     </label>
 
-    <label>
+    <label class="field">
       Retailer
       <input type="text" bind:value={form.retailer} required />
     </label>
 
     <fieldset>
       <legend>Plan type</legend>
-      <label class="inline">
-        <input type="radio" name="planType" value="flat_rate" bind:group={form.type} />
-        Flat rate
-      </label>
-      <label class="inline">
-        <input type="radio" name="planType" value="time_of_use" bind:group={form.type} />
-        Time of use
-      </label>
+      <div class="options">
+        <label class="option">
+          <input type="radio" name="planType" value="flat_rate" bind:group={form.type} />
+          Flat rate
+        </label>
+        <label class="option">
+          <input type="radio" name="planType" value="time_of_use" bind:group={form.type} />
+          Time of use
+        </label>
+      </div>
     </fieldset>
 
     <fieldset>
       <legend>Supply charges (c/day)</legend>
-      <label>
-        General
-        <input type="number" min="0" step="any" bind:value={form.generalCentsPerDay} required />
-      </label>
-      <label>
-        Controlled Load
-        <input
-          type="number"
-          min="0"
-          step="any"
-          bind:value={form.controlledLoadCentsPerDay}
-          required
-        />
-      </label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Usage rates (c/kWh)</legend>
-      {#if form.type === 'flat_rate'}
-        <label>
+      <div class="field-row">
+        <label class="field">
           General
+          <input type="number" min="0" step="any" bind:value={form.generalCentsPerDay} required />
+        </label>
+        <label class="field">
+          Controlled Load
           <input
             type="number"
             min="0"
             step="any"
-            bind:value={form.generalRateCentsPerKwh}
+            bind:value={form.controlledLoadCentsPerDay}
             required
           />
         </label>
-      {/if}
-      <label>
-        Controlled Load
-        <input
-          type="number"
-          min="0"
-          step="any"
-          bind:value={form.controlledLoadRateCentsPerKwh}
-          required
-        />
-      </label>
-      <label>
-        Feed-in (solar credit)
-        <input type="number" min="0" step="any" bind:value={form.feedInRateCentsPerKwh} required />
-      </label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Usage rates (c/kWh)</legend>
+      <div class="field-row">
+        {#if form.type === 'flat_rate'}
+          <label class="field">
+            General
+            <input
+              type="number"
+              min="0"
+              step="any"
+              bind:value={form.generalRateCentsPerKwh}
+              required
+            />
+          </label>
+        {/if}
+        <label class="field">
+          Controlled Load
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={form.controlledLoadRateCentsPerKwh}
+            required
+          />
+        </label>
+        <label class="field">
+          Feed-in (solar credit)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={form.feedInRateCentsPerKwh}
+            required
+          />
+        </label>
+      </div>
     </fieldset>
 
     <fieldset>
       <legend>Discounts</legend>
-
-      {#each form.discounts as discount, i (discount.id)}
-        <fieldset class="discount">
-          <legend>Discount {i + 1}</legend>
-          <label>
-            Label
-            <input type="text" bind:value={discount.label} placeholder="e.g. Pay on time" />
-          </label>
-          <fieldset class="kind">
-            <legend>Kind</legend>
-            <label class="inline">
-              <input
-                type="radio"
-                name="discountKind{i}"
-                value="guaranteed"
-                bind:group={discount.kind}
-              />
-              Guaranteed
-            </label>
-            <label class="inline">
-              <input
-                type="radio"
-                name="discountKind{i}"
-                value="conditional"
-                bind:group={discount.kind}
-              />
-              Conditional
-            </label>
-          </fieldset>
-          <label>
-            Percent (%)
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="any"
-              bind:value={discount.percent}
-              required
-            />
-          </label>
-          <fieldset class="components">
-            <legend>Applies to</legend>
-            {#each DISCOUNT_COMPONENTS as component (component)}
-              <label class="inline">
-                <input type="checkbox" bind:group={discount.components} value={component} />
-                {component === 'usage' ? 'Usage' : 'Supply charge'}
+      <div class="stack">
+        {#each form.discounts as discount, i (discount.id)}
+          <fieldset>
+            <legend>Discount {i + 1}</legend>
+            <div class="stack">
+              <label class="field">
+                Label
+                <input type="text" bind:value={discount.label} placeholder="e.g. Pay on time" />
               </label>
-            {/each}
+              <fieldset class="plain">
+                <legend>Kind</legend>
+                <div class="options">
+                  <label class="option">
+                    <input
+                      type="radio"
+                      name="discountKind{i}"
+                      value="guaranteed"
+                      bind:group={discount.kind}
+                    />
+                    Guaranteed
+                  </label>
+                  <label class="option">
+                    <input
+                      type="radio"
+                      name="discountKind{i}"
+                      value="conditional"
+                      bind:group={discount.kind}
+                    />
+                    Conditional
+                  </label>
+                </div>
+              </fieldset>
+              <label class="field">
+                Percent (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="any"
+                  bind:value={discount.percent}
+                  required
+                />
+              </label>
+              <fieldset class="plain">
+                <legend>Applies to</legend>
+                <div class="options">
+                  {#each DISCOUNT_COMPONENTS as component (component)}
+                    <label class="option">
+                      <input type="checkbox" bind:group={discount.components} value={component} />
+                      {component === 'usage' ? 'Usage' : 'Supply charge'}
+                    </label>
+                  {/each}
+                </div>
+              </fieldset>
+              {#if discountErrors[i]}
+                <p class="error" role="alert">
+                  Select at least one component this discount applies to.
+                </p>
+              {/if}
+              <div class="actions">
+                <button type="button" onclick={() => removeDiscount(i)}>Remove discount</button>
+              </div>
+            </div>
           </fieldset>
-          {#if discountErrors[i]}
-            <p class="error" role="alert">
-              Select at least one component this discount applies to.
-            </p>
-          {/if}
-          <button type="button" onclick={() => removeDiscount(i)}>Remove discount</button>
-        </fieldset>
-      {/each}
+        {/each}
 
-      <button type="button" onclick={addDiscount}>Add discount</button>
+        <div class="actions"><button type="button" onclick={addDiscount}>Add discount</button></div>
 
-      {#if discountPercentSum > 100}
+        {#if discountPercentSum > 100}
+          <p class="note">
+            These discount percentages sum to over 100% — double-check this is intentional.
+          </p>
+        {/if}
+
         <p class="note">
-          These discount percentages sum to over 100% — double-check this is intentional.
+          A guaranteed discount always applies; a conditional discount (e.g. pay-on-time) only
+          applies to the best-case total (ADR-0007).
         </p>
-      {/if}
-
-      <p class="note">
-        A guaranteed discount always applies; a conditional discount (e.g. pay-on-time) only applies
-        to the best-case total (ADR-0007).
-      </p>
+      </div>
     </fieldset>
 
     {#if form.type === 'time_of_use'}
       <fieldset>
         <legend>TOU bands (General usage)</legend>
-
-        {#each form.touBands as band, i (i)}
-          <fieldset class="band">
-            <legend>Band {i + 1}</legend>
-            <label>
-              Label
-              <input type="text" bind:value={band.label} required />
-            </label>
-            <label>
-              Starts
-              <select bind:value={band.startTime}>
-                {#each START_TIME_OPTIONS as t (t)}
-                  <option value={t}>{t}</option>
-                {/each}
-              </select>
-            </label>
-            <label>
-              Ends
-              <select bind:value={band.endTime}>
-                {#each END_TIME_OPTIONS as t (t)}
-                  <option value={t}>{t}</option>
-                {/each}
-              </select>
-            </label>
-            <p class="note">
-              Covers up to {formatTime(parseTime(band.endTime) - 1)}
-            </p>
-            <label>
-              Rate (c/kWh)
-              <input type="number" min="0" step="any" bind:value={band.rateCentsPerKwh} required />
-            </label>
-            <fieldset class="days">
-              <legend>Days</legend>
-              {#each TOU_DAYS as day (day)}
-                <label class="inline">
-                  <input type="checkbox" bind:group={band.days} value={day} />
-                  {day}
+        <div class="stack">
+          {#each form.touBands as band, i (i)}
+            <fieldset>
+              <legend>Band {i + 1}</legend>
+              <div class="stack">
+                <label class="field">
+                  Label
+                  <input type="text" bind:value={band.label} required />
                 </label>
-              {/each}
+                <div class="field-row">
+                  <label class="field">
+                    Starts
+                    <select bind:value={band.startTime}>
+                      {#each START_TIME_OPTIONS as t (t)}
+                        <option value={t}>{t}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label class="field">
+                    Ends
+                    <select bind:value={band.endTime}>
+                      {#each END_TIME_OPTIONS as t (t)}
+                        <option value={t}>{t}</option>
+                      {/each}
+                    </select>
+                  </label>
+                </div>
+                <p class="note">
+                  Covers up to {formatTime(parseTime(band.endTime) - 1)}
+                </p>
+                <label class="field">
+                  Rate (c/kWh)
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    bind:value={band.rateCentsPerKwh}
+                    required
+                  />
+                </label>
+                <fieldset class="plain">
+                  <legend>Days</legend>
+                  <div class="options">
+                    {#each TOU_DAYS as day (day)}
+                      <label class="option">
+                        <input type="checkbox" bind:group={band.days} value={day} />
+                        {day}
+                      </label>
+                    {/each}
+                  </div>
+                </fieldset>
+                <div class="actions">
+                  <button type="button" onclick={() => removeBand(i)}>Remove band</button>
+                </div>
+              </div>
             </fieldset>
-            <button type="button" onclick={() => removeBand(i)}>Remove band</button>
-          </fieldset>
-        {/each}
+          {/each}
 
-        <button type="button" onclick={addBand}>Add band</button>
+          <div class="actions"><button type="button" onclick={addBand}>Add band</button></div>
 
-        <div class="coverage">
-          <CoverageStrip grid={coverage?.grid ?? []} />
-          {#if coverage && !coverage.ok}
-            <div class="coverage-errors" role="alert">
-              <p>Cannot save — Band Coverage is invalid:</p>
-              {#each coverage.misaligned as label, i (i)}
-                <p>Misaligned boundary: {label}</p>
-              {/each}
-              {#each coverage.gaps as g, i (i)}
-                <p>Gap: {g.day} {g.range}</p>
-              {/each}
-              {#each coverage.overlaps as o, i (i)}
-                <p>Overlap: {o.day} {o.range}</p>
-              {/each}
-            </div>
-          {/if}
+          <div class="stack">
+            <CoverageStrip grid={coverage?.grid ?? []} />
+            {#if coverage && !coverage.ok}
+              <div class="error" role="alert">
+                <p>Cannot save — Band Coverage is invalid:</p>
+                {#each coverage.misaligned as label, i (i)}
+                  <p>Misaligned boundary: {label}</p>
+                {/each}
+                {#each coverage.gaps as g, i (i)}
+                  <p>Gap: {g.day} {g.range}</p>
+                {/each}
+                {#each coverage.overlaps as o, i (i)}
+                  <p>Overlap: {o.day} {o.range}</p>
+                {/each}
+              </div>
+            {/if}
+          </div>
         </div>
       </fieldset>
     {/if}
@@ -834,163 +839,216 @@
       priced on the regular tariff, and no controlled load supply charge applies.
     </p>
 
-    <button type="submit" disabled={!formValid}>
-      {editingId ? 'Save changes' : 'Create plan'}
-    </button>
-    {#if editingId}
-      <button type="button" onclick={startCreate}>Cancel edit</button>
-    {/if}
+    <div class="actions">
+      <button type="submit" class="primary" disabled={!formValid}>
+        {editingId ? 'Save changes' : 'Create plan'}
+      </button>
+      {#if editingId}
+        <button type="button" onclick={cancelEdit}>Cancel edit</button>
+      {/if}
+    </div>
   </form>
 
-  {#if plans.length > 0}
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Retailer</th>
-          <th>Type</th>
-          <th>Discounts</th>
-          <th><span class="sr-only">Edit</span></th>
-          <th><span class="sr-only">Duplicate</span></th>
-          <th><span class="sr-only">Export</span></th>
-          <th><span class="sr-only">Delete</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each plans as p (p.id)}
-          <tr>
-            <td>{p.name}</td>
-            <td>{p.retailer}</td>
-            <td>{p.type === 'flat_rate' ? 'Flat rate' : 'Time of use'}</td>
-            <td>{describeDiscounts(p)}</td>
-            <td>
-              <button type="button" onclick={() => startEdit(p)}>Edit</button>
-            </td>
-            <td>
-              <button type="button" onclick={() => duplicatePlan(p)}>Duplicate</button>
-            </td>
-            <td>
-              <button type="button" onclick={() => exportOne(p)}>Export</button>
-            </td>
-            <td>
-              {#if confirmingDeleteId === p.id}
-                <button type="button" onclick={() => deletePlan(p.id)}>Confirm delete</button>
-                <button type="button" onclick={() => (confirmingDeleteId = null)}>Cancel</button>
-              {:else}
-                <button type="button" onclick={() => (confirmingDeleteId = p.id)}>Delete</button>
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {:else}
-    <p>No plans saved yet — create one above.</p>
-  {/if}
+  <section class="card stack">
+    <h3>Import / export</h3>
+    <div class="actions">
+      <button type="button" onclick={exportAll} disabled={plans.length === 0}>
+        Export all plans
+      </button>
+    </div>
+    <label class="field">
+      Import plans from a JSON file
+      <input type="file" accept=".json,application/json" onchange={onImportFileChange} />
+    </label>
+
+    {#if importError}
+      <p class="error" role="alert">{importError}</p>
+    {/if}
+
+    {#if importResult}
+      <div class="stack">
+        <fieldset>
+          <legend>Import mode</legend>
+          <div class="options">
+            <label class="option">
+              <input type="radio" name="importMode" value="merge" bind:group={importMode} />
+              Merge into library
+            </label>
+            <label class="option">
+              <input type="radio" name="importMode" value="replace" bind:group={importMode} />
+              Replace whole library
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users need to scroll it) -->
+        <div class="table-scroll" role="region" aria-label="Plans in this file" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Retailer</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th><span class="sr-only">Choice</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each importResult.candidates as candidate (candidate.sourceIndex)}
+                <tr>
+                  <td>{candidate.plan.name || '(unnamed)'}</td>
+                  <td>{candidate.plan.retailer || '(unknown)'}</td>
+                  <td>{candidate.plan.type === 'flat_rate' ? 'Flat rate' : 'Time of use'}</td>
+                  <td>
+                    {#if !candidate.importable}
+                      {#each candidate.issues.filter((i) => i.type === 'plan-shape' || i.type === 'band-coverage') as issue, i (i)}
+                        <p class="error" role="alert">{issue.message}</p>
+                      {/each}
+                      {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
+                        <p class="note">{issue.message}</p>
+                      {/each}
+                    {:else}
+                      {#if candidate.collision}
+                        <p class="note">
+                          Collides (by {candidate.collision.kind}) with "{candidate.collision
+                            .existingLabel}".
+                        </p>
+                      {/if}
+                      {#each candidate.issues.filter((i) => isNoteIssue(i.type)) as issue, i (i)}
+                        <p class="note">{issue.message}</p>
+                      {/each}
+                    {/if}
+                  </td>
+                  <td>
+                    {#if candidate.importable && candidate.collision && importMode === 'merge'}
+                      <fieldset class="plain">
+                        <legend class="sr-only">Choice for {candidate.plan.name}</legend>
+                        <div class="options">
+                          <label class="option">
+                            <input
+                              type="radio"
+                              name="importChoice{candidate.sourceIndex}"
+                              value="skip"
+                              bind:group={importChoices[candidate.sourceIndex]}
+                            />
+                            Skip
+                          </label>
+                          <label class="option">
+                            <input
+                              type="radio"
+                              name="importChoice{candidate.sourceIndex}"
+                              value="keep-both"
+                              bind:group={importChoices[candidate.sourceIndex]}
+                            />
+                            Keep both
+                          </label>
+                          <label class="option">
+                            <input
+                              type="radio"
+                              name="importChoice{candidate.sourceIndex}"
+                              value="overwrite"
+                              bind:group={importChoices[candidate.sourceIndex]}
+                            />
+                            Overwrite
+                          </label>
+                        </div>
+                      </fieldset>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+
+        {#if importMode === 'replace' && confirmingReplace}
+          <p>
+            {importResult.candidates.filter((c) => c.importable).length} imported plans will replace your
+            {plans.length} saved plans.
+          </p>
+        {/if}
+        <div class="actions">
+          {#if importMode === 'merge'}
+            <button
+              type="button"
+              class="primary"
+              onclick={confirmMergeImport}
+              disabled={!importResult.candidates.some((c) => c.importable)}
+            >
+              Import
+            </button>
+          {:else if confirmingReplace}
+            <button type="button" class="danger solid" onclick={confirmReplaceImport}>
+              Confirm replace
+            </button>
+            <button type="button" onclick={() => (confirmingReplace = false)}>Cancel</button>
+          {:else}
+            <button
+              type="button"
+              class="danger"
+              onclick={() => (confirmingReplace = true)}
+              disabled={!importResult.candidates.some((c) => c.importable)}
+            >
+              Replace whole library
+            </button>
+          {/if}
+
+          <button type="button" onclick={cancelImport}>Cancel import</button>
+        </div>
+      </div>
+    {/if}
+  </section>
 </section>
 
 <style>
-  .error {
-    color: #b00020;
+  .reveal-target {
+    scroll-margin-top: var(--space-5);
   }
 
-  .note {
-    color: #666;
-    font-size: 0.875rem;
-  }
-
-  .transfer {
-    margin-top: 1rem;
-  }
-
-  .import-review {
-    margin-top: 1rem;
-  }
-
-  .eme-import {
-    margin-top: 1rem;
-  }
-
-  .eme-review {
-    margin-top: 0.75rem;
-    max-width: 32rem;
-  }
-
-  .import-review table {
-    margin-top: 0.75rem;
-  }
-
-  fieldset.choice {
-    border: none;
+  /* Grouping only: the legend is enough, so there is no second box inside the first. */
+  fieldset.plain {
     padding: 0;
-  }
-
-  form {
-    margin-top: 1rem;
-    max-width: 32rem;
-  }
-
-  form label {
-    display: block;
-    margin-top: 0.5rem;
-  }
-
-  form label.inline {
-    display: inline-block;
-    margin-right: 1rem;
-  }
-
-  fieldset {
-    margin-top: 1rem;
-  }
-
-  fieldset.band {
-    border: 1px solid #8886;
-    margin-top: 0.75rem;
-  }
-
-  fieldset.discount {
-    border: 1px solid #8886;
-    margin-top: 0.75rem;
-  }
-
-  fieldset.days,
-  fieldset.kind,
-  fieldset.components {
-    border: none;
-    padding: 0;
-  }
-
-  .coverage {
-    margin-top: 0.75rem;
-  }
-
-  .coverage-errors {
-    color: #b00020;
-  }
-
-  table {
-    border-collapse: collapse;
-    margin-top: 1.5rem;
-    width: 100%;
-  }
-
-  th,
-  td {
-    border: 1px solid #8886;
-    padding: 0.375rem 0.75rem;
-    text-align: left;
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
     border: 0;
+  }
+
+  fieldset.plain > legend {
+    padding: 0;
+    margin-bottom: var(--space-1);
+  }
+
+  .plan-form > :global(*) {
+    max-width: var(--width-form);
+  }
+
+  /* Scrolls on a phone rather than squeezing the messages into a sliver. */
+  .table-scroll table {
+    min-width: 40rem;
+  }
+
+  .plan-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .plan {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3) var(--space-5);
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .plan:last-child {
+    padding-bottom: 0;
+  }
+
+  /* An imported plan's name can be one long unbroken word. */
+  .plan-details {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>

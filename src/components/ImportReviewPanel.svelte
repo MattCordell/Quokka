@@ -45,7 +45,7 @@
   let groups = $derived(groupFlags(flags));
 </script>
 
-<section class="import-panel" aria-labelledby="{id}-heading">
+<section class="import-panel stack" aria-labelledby="{id}-heading">
   <h4 id="{id}-heading">{heading}</h4>
   <p>{summary}</p>
   <p>
@@ -95,30 +95,29 @@
     {/each}
   {/if}
 
-  {@render actions?.()}
+  {#if actions}
+    <div class="actions">{@render actions()}</div>
+  {/if}
 </section>
 
 <style>
   .import-panel {
-    margin-top: 0.75rem;
-    max-width: 32rem;
-    padding: 0 0.75rem 0.75rem;
-    border: 1px solid #8886;
+    padding: var(--space-4);
+    gap: var(--space-3);
+    border: 1px solid var(--color-control-edge);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
     /* Long published names and links must not push the page wider than a phone. */
     overflow-wrap: anywhere;
   }
 
-  h5 {
-    font-size: 1rem;
-    margin: 0.75rem 0 0.25rem;
-  }
-
   ul {
-    margin-top: 0.25rem;
-    padding-left: 1.25rem;
+    max-width: var(--width-prose);
+    margin: 0;
+    padding-left: var(--space-5);
   }
 
   li + li {
-    margin-top: 0.25rem;
+    margin-top: var(--space-1);
   }
 </style>

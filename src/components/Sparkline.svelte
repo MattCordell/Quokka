@@ -28,5 +28,16 @@
 
 <svg {width} {height} viewBox="0 0 {width} {height}" role="img" aria-label={summary}>
   <title>{summary}</title>
-  <polyline {points} fill="none" stroke="currentColor" stroke-width="1.5" />
+  <polyline {points} fill="none" stroke-width="2" />
 </svg>
+
+<style>
+  svg {
+    display: block;
+    overflow: visible;
+  }
+
+  polyline {
+    stroke: var(--color-accent);
+  }
+</style>

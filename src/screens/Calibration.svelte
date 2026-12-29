@@ -52,7 +52,7 @@
   }
 </script>
 
-<div class="calibration">
+<div class="stack loose">
   <p>
     Enter the totals from one real invoice against a flat-rate plan to check the engine's arithmetic
     before trusting interval-based comparisons. Manual entry only supports flat-rate plans — a
@@ -60,10 +60,10 @@
   </p>
 
   {#if flatPlans.length === 0}
-    <p role="alert">Create a flat-rate plan on the Plans tab first.</p>
+    <p class="empty" role="alert">Create a flat-rate plan on the Plans tab first.</p>
   {:else}
-    <form onsubmit={submitForm}>
-      <label>
+    <form class="card stack" onsubmit={submitForm}>
+      <label class="field">
         Plan
         <select bind:value={calibrationState.form.planId} required>
           {#each flatPlans as plan (plan.id)}
@@ -72,59 +72,61 @@
         </select>
       </label>
 
-      <div class="period">
-        <label>
+      <div class="field-row">
+        <label class="field">
           Period start
           <input type="date" bind:value={calibrationState.form.periodStart} required />
         </label>
-        <label>
+        <label class="field">
           Period end
           <input type="date" bind:value={calibrationState.form.periodEnd} required />
         </label>
       </div>
 
-      <label>
-        General usage (kWh)
-        <input
-          type="number"
-          min="0"
-          step="any"
-          bind:value={calibrationState.form.generalKwh}
-          required
-        />
-      </label>
-      <label>
-        Controlled Load (kWh)
-        <input
-          type="number"
-          min="0"
-          step="any"
-          bind:value={calibrationState.form.controlledLoadKwh}
-          placeholder="not applicable"
-        />
-      </label>
-      <label>
-        Number of controlled load circuits
-        <input
-          type="number"
-          min="1"
-          step="1"
-          bind:value={calibrationState.form.controlledLoadCircuits}
-          disabled={calibrationState.form.controlledLoadKwh === null}
-          required
-        />
-      </label>
-      <label>
-        Solar feed-in (kWh)
-        <input
-          type="number"
-          min="0"
-          step="any"
-          bind:value={calibrationState.form.feedInKwh}
-          required
-        />
-      </label>
-      <label>
+      <div class="field-row">
+        <label class="field">
+          General usage (kWh)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={calibrationState.form.generalKwh}
+            required
+          />
+        </label>
+        <label class="field">
+          Controlled Load (kWh)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={calibrationState.form.controlledLoadKwh}
+            placeholder="not applicable"
+          />
+        </label>
+        <label class="field">
+          Number of controlled load circuits
+          <input
+            type="number"
+            min="1"
+            step="1"
+            bind:value={calibrationState.form.controlledLoadCircuits}
+            disabled={calibrationState.form.controlledLoadKwh === null}
+            required
+          />
+        </label>
+        <label class="field">
+          Solar feed-in (kWh)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={calibrationState.form.feedInKwh}
+            required
+          />
+        </label>
+      </div>
+      <label class="field">
         Actual bill total ($)
         <input
           type="number"
@@ -135,7 +137,9 @@
         />
       </label>
 
-      <button type="submit">Check calibration</button>
+      <div class="actions">
+        <button type="submit" class="primary">Check calibration</button>
+      </div>
     </form>
 
     {#if calibrationState.error}
@@ -144,7 +148,7 @@
 
     {#if calibrationState.result}
       {@const result = calibrationState.result}
-      <article class="result">
+      <article class="card stack result">
         <h3>Calculated vs actual</h3>
         <dl class="summary">
           <dt>Calculated total (best-case)</dt>
@@ -205,56 +209,26 @@
 </div>
 
 <style>
-  .error {
-    color: #b00020;
-  }
-
-  .note {
-    color: #666;
-    font-size: 0.875rem;
-  }
-
-  form {
-    margin-top: 1rem;
-    max-width: 32rem;
-  }
-
-  form label {
-    display: block;
-    margin-top: 0.5rem;
-  }
-
-  .period {
-    display: flex;
-    gap: 1.5rem;
-  }
-
+  form,
   .result {
-    border: 1px solid #8886;
-    border-radius: 4px;
-    padding: 1rem;
-    margin-top: 1.5rem;
-    max-width: 24rem;
-  }
-
-  .result h4 {
-    margin-bottom: 0;
+    max-width: var(--width-form);
   }
 
   dl {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.25rem 1rem;
-    margin: 0.5rem 0 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
   }
 
   dt {
-    color: #666;
+    color: var(--color-muted);
   }
 
   dd {
     margin: 0;
     text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 
   dd.full-width {
@@ -262,12 +236,10 @@
     text-align: left;
   }
 
-  .total-label {
-    font-weight: bold;
-    color: inherit;
-  }
-
+  .total-label,
   .total {
-    font-weight: bold;
+    color: var(--color-text);
+    font-size: var(--text-lg);
+    font-weight: 700;
   }
 </style>

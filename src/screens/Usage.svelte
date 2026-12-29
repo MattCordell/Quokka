@@ -101,7 +101,7 @@
   }
 </script>
 
-<section>
+<section class="stack loose">
   <h2>Usage data</h2>
 
   <div class="subtabs">
@@ -124,12 +124,17 @@
   {#if mode === 'manual'}
     <Calibration />
   {:else}
-    <p>Upload a NEM12 interval-data export (.csv) to inspect its registers.</p>
+    <div class="card stack">
+      <p>
+        Upload a NEM12 interval-data export (.csv) to inspect its registers. Then choose a usage
+        category for each one, so Quokka knows how to price it.
+      </p>
 
-    <label>
-      NEM12 file
-      <input type="file" accept=".csv,text/csv" onchange={onFileChange} />
-    </label>
+      <label class="field">
+        NEM12 file
+        <input type="file" accept=".csv,text/csv" onchange={onFileChange} />
+      </label>
+    </div>
 
     {#if error}
       <p class="error" role="alert">{error}</p>
@@ -146,7 +151,9 @@
     {/if}
 
     {#if parsed && parsed.nmis.length === 0}
-      <p role="alert">No registers found in this file.</p>
+      <p class="empty" role="alert">
+        No registers found in this file. Choose a NEM12 interval-data export (.csv) instead.
+      </p>
     {/if}
 
     {#if parsed && parsed.multipleNmis}
@@ -154,114 +161,141 @@
         <legend>
           This file contains multiple NMIs — pick one to inspect (never merged, ADR-0010)
         </legend>
-        {#each parsed.nmis as nmi (nmi.nmi)}
-          <label>
-            <input
-              type="radio"
-              name="nmi"
-              value={nmi.nmi}
-              checked={selectedNmi === nmi.nmi}
-              onchange={() => (selectedNmi = nmi.nmi)}
-            />
-            {nmi.nmi} ({nmi.registers.length} register{nmi.registers.length === 1 ? '' : 's'})
-          </label>
-        {/each}
+        <div class="options">
+          {#each parsed.nmis as nmi (nmi.nmi)}
+            <label class="option">
+              <input
+                type="radio"
+                name="nmi"
+                value={nmi.nmi}
+                checked={selectedNmi === nmi.nmi}
+                onchange={() => (selectedNmi = nmi.nmi)}
+              />
+              {nmi.nmi} ({nmi.registers.length} register{nmi.registers.length === 1 ? '' : 's'})
+            </label>
+          {/each}
+        </div>
       </fieldset>
     {/if}
 
     {#if selected}
-      <h3>NMI {selected.nmi}</h3>
-      <p>{selected.firstDate} &ndash; {selected.lastDate} ({selected.dayCount} days)</p>
+      <div class="card stack">
+        <div>
+          <h3>NMI {selected.nmi}</h3>
+          <p class="note">
+            {selected.firstDate} &ndash; {selected.lastDate} ({selected.dayCount} days)
+          </p>
+        </div>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Register</th>
-            <th>Meter serial</th>
-            <th>UOM</th>
-            <th>Interval length</th>
-            <th>Days</th>
-            <th>Date range</th>
-            <th>Total kWh</th>
-            <th>Shape</th>
-            <th>Usage category</th>
-            <th><span class="sr-only">Preview</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each selected.registers as register (`${register.registerId}/${register.nmiSuffix}`)}
-            {@const key = `${selected.nmi}/${register.registerId}/${register.nmiSuffix}`}
-            {@const firstDay = register.days[0]}
-            {@const lastDay = register.days[register.days.length - 1]}
-            {@const shape = averageDayShape(register)}
-            <tr>
-              <td>{register.registerId}</td>
-              <td>{register.meterSerial}</td>
-              <td>{register.uom}</td>
-              <td>{register.intervalLength} min</td>
-              <td>{register.days.length}</td>
-              <td>{firstDay?.date} &ndash; {lastDay?.date}</td>
-              <td>{register.totalKwh.toFixed(2)}</td>
-              <td><Sparkline values={shape} /></td>
-              <td>
-                <label>
-                  <span class="sr-only">Usage category for {register.registerId}</span>
-                  <select
-                    value={mapping?.registers[register.registerId] ?? 'Ignore'}
-                    onchange={(e) =>
-                      setCategory(
-                        register.registerId,
-                        (e.currentTarget as HTMLSelectElement).value as UsageCategory,
-                      )}
-                  >
-                    {#each USAGE_CATEGORIES as category (category)}
-                      <option value={category}>{categoryLabel(category)}</option>
-                    {/each}
-                  </select>
-                </label>
-              </td>
-              <td>
-                {#if firstDay}
-                  <button type="button" onclick={() => toggleDay(key)}>
-                    {expandedDay[key] ? 'Hide' : 'Preview'}
-                    {firstDay.date}
-                  </button>
-                {/if}
-              </td>
-            </tr>
-            {#if firstDay && expandedDay[key]}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users need to scroll it) -->
+        <div class="table-scroll" role="region" aria-label="Registers" tabindex="0">
+          <table>
+            <thead>
               <tr>
-                <td colspan="10">
-                  <code>{firstDay.values.map((v) => v.toFixed(4)).join(', ')}</code>
-                </td>
+                <th>Register</th>
+                <th>Meter serial</th>
+                <th>UOM</th>
+                <th>Interval length</th>
+                <th>Days</th>
+                <th>Date range</th>
+                <th class="number">Total kWh</th>
+                <th>Shape</th>
+                <th>Usage category</th>
+                <th><span class="sr-only">Preview</span></th>
               </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {#each selected.registers as register (`${register.registerId}/${register.nmiSuffix}`)}
+                {@const key = `${selected.nmi}/${register.registerId}/${register.nmiSuffix}`}
+                {@const firstDay = register.days[0]}
+                {@const lastDay = register.days[register.days.length - 1]}
+                {@const shape = averageDayShape(register)}
+                <tr>
+                  <td>{register.registerId}</td>
+                  <td>{register.meterSerial}</td>
+                  <td>{register.uom}</td>
+                  <td>{register.intervalLength} min</td>
+                  <td>{register.days.length}</td>
+                  <td class="range">{firstDay?.date} &ndash; {lastDay?.date}</td>
+                  <td class="number">{register.totalKwh.toFixed(2)}</td>
+                  <td><Sparkline values={shape} /></td>
+                  <td>
+                    <label>
+                      <span class="sr-only">Usage category for {register.registerId}</span>
+                      <select
+                        value={mapping?.registers[register.registerId] ?? 'Ignore'}
+                        onchange={(e) =>
+                          setCategory(
+                            register.registerId,
+                            (e.currentTarget as HTMLSelectElement).value as UsageCategory,
+                          )}
+                      >
+                        {#each USAGE_CATEGORIES as category (category)}
+                          <option value={category}>{categoryLabel(category)}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  </td>
+                  <td>
+                    {#if firstDay}
+                      <button type="button" onclick={() => toggleDay(key)}>
+                        {expandedDay[key] ? 'Hide' : 'Preview'}
+                        {firstDay.date}
+                      </button>
+                    {/if}
+                  </td>
+                </tr>
+                {#if firstDay && expandedDay[key]}
+                  <tr>
+                    <td colspan="10">
+                      <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users need to scroll it) -->
+                      <div
+                        class="readings"
+                        role="region"
+                        aria-label="Readings for {register.registerId} on {firstDay.date}"
+                        tabindex="0"
+                      >
+                        <code>{firstDay.values.map((v) => v.toFixed(4)).join(', ')}</code>
+                      </div>
+                    </td>
+                  </tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        </div>
 
-      {#if mappingIssues.length > 0}
-        <p class="error" role="alert">
-          Register Mapping has issues: {mappingIssues.map((issue) => issue.message).join(' ')}
-        </p>
-      {:else if mapping}
-        <p role="status">Register Mapping confirmed.</p>
-      {/if}
+        {#if mappingIssues.length > 0}
+          <p class="error" role="alert">
+            Register Mapping has issues: {mappingIssues.map((issue) => issue.message).join(' ')}
+          </p>
+        {:else if mapping}
+          <p role="status">
+            Register Mapping confirmed. Next, see your plans ranked on the Compare tab.
+          </p>
+        {/if}
+      </div>
     {/if}
 
     {#if parsed}
-      <div class="clear">
+      <div class="stack">
         {#if confirmingClear}
-          <p role="alert">
+          <p class="banner" role="alert">
             This removes all stored usage and Register Mappings for every NMI on this device.
             Clearing browser data loses everything regardless — usage never leaves your browser.
           </p>
-          <button type="button" onclick={clearUsageData}>Confirm clear</button>
-          <button type="button" onclick={() => (confirmingClear = false)}>Cancel</button>
+          <div class="actions">
+            <button type="button" class="danger solid" onclick={clearUsageData}>
+              Confirm clear
+            </button>
+            <button type="button" onclick={() => (confirmingClear = false)}>Cancel</button>
+          </div>
         {:else}
-          <button type="button" onclick={() => (confirmingClear = true)}>
-            Clear my usage data
-          </button>
+          <div class="actions">
+            <button type="button" class="danger" onclick={() => (confirmingClear = true)}>
+              Clear my usage data
+            </button>
+          </div>
         {/if}
       </div>
     {/if}
@@ -269,59 +303,43 @@
 </section>
 
 <style>
-  .error {
-    color: #b00020;
-  }
-
   .subtabs {
     display: flex;
-    gap: 0.5rem;
-    margin: 0.5rem 0 1rem;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .subtabs button {
+    border-radius: var(--radius-pill);
   }
 
   .subtabs button[aria-current='true'] {
-    font-weight: bold;
-    text-decoration: underline;
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+    /* A second, inner line, so the current choice does not depend on colour. */
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+    font-weight: 700;
   }
 
-  table {
-    border-collapse: collapse;
-    margin-top: 1rem;
-    width: 100%;
-  }
-
+  /* Tight enough for all ten columns to fit on a desktop: only headings and date ranges wrap. */
   th,
   td {
-    border: 1px solid #8886;
-    padding: 0.375rem 0.75rem;
-    text-align: left;
+    padding: var(--space-2);
   }
 
-  code {
-    display: block;
+  td:not(.range) {
+    white-space: nowrap;
+  }
+
+  .number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .readings {
     max-height: 8rem;
     overflow-y: auto;
     white-space: pre-wrap;
     word-break: break-all;
-  }
-
-  fieldset {
-    margin-top: 1rem;
-  }
-
-  .clear {
-    margin-top: 1.5rem;
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 </style>

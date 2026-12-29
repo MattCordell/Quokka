@@ -126,7 +126,7 @@
   });
 </script>
 
-<div class="plan-picker">
+<div class="plan-picker stack">
   <h4>Or choose from a retailer's list</h4>
   <RetailerPicker
     label="List plans from"
@@ -156,8 +156,8 @@
   </div>
 
   {#if list.status === 'ready' && list.groups.length > 0}
-    <form onsubmit={importPlan}>
-      <label>
+    <form class="stack" onsubmit={importPlan}>
+      <label class="field">
         Plan on the list
         <select bind:value={nameKey} onchange={selectName}>
           <option value="" disabled>Choose a plan name</option>
@@ -177,7 +177,7 @@
       <p class="note">Your electricity bill names your distributor.</p>
 
       <!-- Always in the page, so a screen reader hears it change. -->
-      <p aria-live="polite">
+      <p class="progress" aria-live="polite">
         {#if selected && selected.planIds.length > 1}
           {versions === null
             ? `Loading versions: ${loaded} of ${selected.planIds.length}…`
@@ -192,7 +192,7 @@
           <fieldset>
             <legend>Which version of this plan?</legend>
             {#each versions as version (version.planId)}
-              <label class="version">
+              <label class="option version">
                 <input type="radio" name="planVersion" value={version.planId} bind:group={planId} />
                 <span>{version.label}</span>
               </label>
@@ -211,9 +211,15 @@
       {/if}
 
       {#if selected}
-        <button type="submit" disabled={busy || (selected.planIds.length > 1 && planId === '')}>
-          {busy ? 'Importing…' : 'Import this plan'}
-        </button>
+        <div class="actions">
+          <button
+            type="submit"
+            class="primary"
+            disabled={busy || (selected.planIds.length > 1 && planId === '')}
+          >
+            {busy ? 'Importing…' : 'Import this plan'}
+          </button>
+        </div>
       {/if}
     </form>
   {/if}
@@ -221,35 +227,27 @@
 
 <style>
   .plan-picker {
-    margin-top: 1rem;
-    max-width: 32rem;
+    max-width: var(--width-form);
   }
 
-  h4 {
-    margin-bottom: 0;
+  .plan-picker,
+  form {
+    gap: var(--space-3);
   }
 
-  label {
-    display: block;
-    margin-top: 0.5rem;
+  /* Stays in the page while empty, but gives back the gap it would leave. */
+  .progress:empty {
+    margin-top: calc(-1 * var(--space-3));
   }
 
-  select {
-    max-width: 100%;
-  }
-
-  label.version {
+  .version {
     display: flex;
     align-items: baseline;
-    gap: 0.5rem;
+    padding: var(--space-1) 0;
   }
 
-  .error {
-    color: #b00020;
-  }
-
-  .note {
-    color: #666;
-    font-size: 0.875rem;
+  .version input {
+    position: relative;
+    top: 0.125rem;
   }
 </style>
