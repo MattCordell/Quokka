@@ -1007,7 +1007,7 @@ describe('mapPlanDetail: solar feed-in', () => {
       timeVaryingTariffs: prices.map((unitPrice, i) => ({
         displayName: `Window ${i + 1}`,
         rates: [{ unitPrice }],
-        timeVariations: [{ days: ['MON'] }],
+        timeVariations: [{ days: ALL_DAYS }],
       })),
     };
   }
@@ -1093,6 +1093,139 @@ describe('mapPlanDetail: solar feed-in', () => {
     uncapped.timeVaryingTariffs[0].timeVariations = timeVariations;
 
     expect(mapOk(withFeedIn([capped, uncapped])).plan.feedInRateCentsPerKwh).toBe(0);
+  });
+
+  describe('coverage of the week by time-varying rates', () => {
+    /** A time-varying tariff priced at 8 c whose one rate applies at the given times. */
+    function during(...timeVariations: unknown[]): any {
+      const entry = timeVarying('Solar', '0.0800');
+      entry.timeVaryingTariffs[0].timeVariations = timeVariations;
+      return entry;
+    }
+    const at = (startTime?: unknown, endTime?: unknown, days: unknown = ALL_DAYS) => ({
+      days,
+      ...(startTime === undefined ? {} : { startTime }),
+      ...(endTime === undefined ? {} : { endTime }),
+    });
+    const PUBLISHED = '"Solar (Window 1)" 8 c/kWh';
+    const ZERO = 'so 0 c/kWh was filled in, to avoid overstating the solar credit';
+    const GAP_NOTE = (when: string, published = PUBLISHED) =>
+      `This plan publishes no feed-in rate at these times: ${when}. Export then may earn nothing, ${ZERO}. Published: ${published}.`;
+    const UNREADABLE_NOTE = (published = PUBLISHED) =>
+      `Quokka could not read when this plan's feed-in rates apply. Some hours may have none, ${ZERO}. Published: ${published}.`;
+
+    function feedInOf(...entries: unknown[]) {
+      const result = mapOk(withFeedIn(entries));
+      return { rate: result.plan.feedInRateCentsPerKwh, note: result.notes[1] };
+    }
+
+    it('uses 0 and names the hours with no rate', () => {
+      const result = mapOk(withFeedIn([during(at('16:00', '20:59'))]));
+      expect(result.plan.feedInRateCentsPerKwh).toBe(0);
+      expect(result.notes).toEqual([NO_CL_NOTE, GAP_NOTE('00:00-16:00 and 21:00-24:00 every day')]);
+      expect(result.notImported).toEqual([]);
+    });
+
+    it.each([
+      ['one day is missing', [at('00:00', '23:59', ALL_DAYS.slice(0, 6))], 'all day Sunday'],
+      [
+        'only weekdays are listed',
+        [at(undefined, undefined, WEEKDAYS)],
+        'all day Saturday and Sunday',
+      ],
+      [
+        'only the weekend is listed',
+        [at(undefined, undefined, WEEKEND)],
+        'all day Monday to Friday',
+      ],
+      [
+        'weekdays and the weekend differ',
+        [at('07:00', '23:59', WEEKDAYS), at('09:00', '23:59', WEEKEND)],
+        '00:00-07:00 Monday to Friday; 00:00-09:00 Saturday and Sunday',
+      ],
+      [
+        'the missing days are apart',
+        [at(undefined, undefined, ['TUE', 'THU', 'SAT', 'SUN'])],
+        'all day Monday, Wednesday and Friday',
+      ],
+      [
+        'one minute is missing',
+        [at('00:00', '11:59'), at('12:01', '23:59')],
+        '12:00-12:01 every day',
+      ],
+    ])('finds the gap when %s', (_name, windows, when) => {
+      expect(feedInOf(during(...windows))).toEqual({ rate: 0, note: GAP_NOTE(when) });
+    });
+
+    it.each([
+      ['inclusive ends', [at('00:00', '15:59'), at('16:00', '20:59'), at('21:00', '23:59')]],
+      ['exclusive ends', [at('00:00', '16:00'), at('16:00', '24:00')]],
+      ['a boundary off the half hour', [at('00:00', '17:45'), at('17:45', '23:59')]],
+      ['a window that crosses midnight', [at('16:00', '20:59'), at('21:00', '15:59')]],
+      ['an end of midnight written 00:00', [at('00:00', '15:59'), at('16:00', '00:00')]],
+      ['equal start and end times', [at('06:00', '06:00')]],
+      ['an end one minute before the start', [at('21:00', '20:59')]],
+      ['overlapping windows', [at('00:00', '23:59'), at('10:00', '13:59')]],
+      ['no times at all', [at()]],
+      ['no start time, then no end time', [at(undefined, '11:59'), at('12:00')]],
+    ])('keeps the lowest rate for %s', (_name, windows) => {
+      expect(feedInOf(during(...windows))).toEqual({ rate: 8, note: LOWEST(8, PUBLISHED) });
+    });
+
+    it('reads a missing start as midnight and a missing end as the end of the day', () => {
+      expect(feedInOf(during(at(undefined, '11:59'))).note).toBe(GAP_NOTE('12:00-24:00 every day'));
+      expect(feedInOf(during(at('12:00'))).note).toBe(GAP_NOTE('00:00-12:00 every day'));
+    });
+
+    it.each([
+      ['no time variations', []],
+      ['a time variation that is not an object', ['junk']],
+      ['no days', [{ startTime: '00:00', endTime: '23:59' }]],
+      ['an empty list of days', [at(undefined, undefined, [])]],
+      ['an unknown day', [at(undefined, undefined, ['MON', 'XYZ'])]],
+      ['an unreadable start', [at('4pm', '23:59')]],
+      ['an unreadable end', [at('00:00', '25:00')]],
+      ['one unreadable window beside a full week', [at(), at('4pm')]],
+    ])('uses 0 for %s, whose hours cannot be read', (_name, windows) => {
+      expect(feedInOf(during(...windows))).toEqual({ rate: 0, note: UNREADABLE_NOTE() });
+    });
+
+    it('does not count a public-holiday-only window, or call it unreadable', () => {
+      const holidays = at('00:00', '23:59', ['PUBLIC_HOLIDAYS']);
+      expect(feedInOf(during(at(), holidays))).toEqual({ rate: 8, note: LOWEST(8, PUBLISHED) });
+      expect(feedInOf(during(holidays))).toEqual({ rate: 0, note: GAP_NOTE('all day every day') });
+    });
+
+    it('adds together the hours of separate tariffs', () => {
+      const morning = during(at('00:00', '11:59'));
+      const rest = during(at('12:00', '23:59'));
+      expect(feedInOf(morning, rest).rate).toBe(8);
+    });
+
+    it('uses 0 when one tariff cannot be read, although another covers the week', () => {
+      expect(feedInOf(during(at()), during(at('4pm')))).toEqual({
+        rate: 0,
+        note: UNREADABLE_NOTE(`${PUBLISHED}; ${PUBLISHED}`),
+      });
+    });
+
+    it('counts a single tariff as covering every hour', () => {
+      for (const windows of [[at('16:00', '20:59')], []]) {
+        expect(feedInOf(during(...windows), fit('Standard', '0.0900'))).toEqual({
+          rate: 8,
+          note: LOWEST(8, `${PUBLISHED}; "Standard" 9 c/kWh`),
+        });
+      }
+    });
+
+    it('keeps the usual note when the lowest published rate is already 0', () => {
+      const entry = timeVarying('Solar', '0.0800', '0.0000');
+      for (const window of entry.timeVaryingTariffs) window.timeVariations = [at('16:00', '20:59')];
+      expect(feedInOf(entry)).toEqual({
+        rate: 0,
+        note: LOWEST(0, '"Solar (Window 1)" 8 c/kWh; "Solar (Window 2)" 0 c/kWh'),
+      });
+    });
   });
 
   it('still keeps government tariffs out of the lowest rate', () => {
