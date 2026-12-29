@@ -43,6 +43,10 @@ kept. A value that is not a number leaves the plan invalid, as before, and never
 and plan-file import share one plan migration function. The storage version is 2 and reads version 1.
 The export version is 2 and imports versions 1 and 2.
 
+The plan library moves to a new storage key, and the version 1 key is read only until the new one
+exists. A tab still running the old build reads version 2 data as empty, so saving from it would
+otherwise replace the whole library.
+
 **Several feed-in rates.** When a plan publishes more than one retailer feed-in rate (stepped or
 time-varying), the CDR import fills in the lowest, which may be 0, and lists every rate for review.
 The rate stays 0 when the lowest cannot be known:
@@ -64,7 +68,9 @@ single tariffs, or the time-varying ones that cover the same hours. Government t
   registers already behave this way.
 - **A new interval-length warning** appears if a former CL1 and CL2 have different interval lengths.
   The kWh total is still right.
-- **The upgrade is one-way.** An older build cannot read version 2 data.
+- **The upgrade is one-way.** An older build cannot read version 2 data. It still sees the version 1
+  plan library, and changes made to that after the upgrade do not reach this build. A Register Mapping
+  keeps its key, so an old tab can overwrite one; the user maps the registers again.
 - **A saved plan is not told apart.** Quokka does not say on screen that a saved plan's two values
   were reduced to one. A plan-file import does say so.
 - **Time windows are not checked for gaps.** A time-varying feed-in that lists only some hours

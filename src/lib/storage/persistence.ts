@@ -5,7 +5,8 @@
  * Key namespaces are kept separate so "clear my usage data" can be surgical:
  *   quokka:usage:<NMI>   - envelope over NmiData
  *   quokka:mapping:<NMI> - envelope over RegisterMapping
- *   quokka:plans         - envelope over the whole Plan[] library; clearAllUsage never touches it
+ *   quokka:plans:v2      - envelope over the whole Plan[] library; clearAllUsage never touches it
+ *   quokka:plans         - the library as version 1 left it; read only until v2 exists
  */
 import type { NmiData } from '../nem12';
 import type { RegisterMapping } from '../mapping/types';
@@ -26,7 +27,12 @@ export type SaveResult = { ok: true } | { ok: false; reason: 'quota' | 'error'; 
 
 const USAGE_PREFIX = 'quokka:usage:';
 const MAPPING_PREFIX = 'quokka:mapping:';
-const PLANS_KEY = 'quokka:plans';
+/**
+ * Plans moved to a new key with version 2. A tab still running the old build reads version 2 as
+ * empty, and its next save would replace the whole library; on its own key it cannot (ADR-0019).
+ */
+const PLANS_KEY = 'quokka:plans:v2';
+const V1_PLANS_KEY = 'quokka:plans';
 
 function defaultStorage(): Storage {
   return globalThis.localStorage;
@@ -132,7 +138,8 @@ export function savePlans(plans: Plan[], storage: Storage = defaultStorage()): S
 // bills (Compare.svelte) are responsible for excluding and surfacing invalid-coverage TOU plans
 // instead; the calc engine itself refuses to price one (calc/tou.ts throws CalcError).
 export function loadPlans(storage: Storage = defaultStorage()): Plan[] {
-  const plans = load<Plan[]>(PLANS_KEY, storage, upgradePlans) ?? [];
+  const key = storage.getItem(PLANS_KEY) === null ? V1_PLANS_KEY : PLANS_KEY;
+  const plans = load<Plan[]>(key, storage, upgradePlans) ?? [];
   return Array.isArray(plans) ? plans.filter(isValidPlan) : [];
 }
 
