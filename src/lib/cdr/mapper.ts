@@ -629,16 +629,21 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
 }
 
 /**
- * Units above a volume cap have no published price, so steps that are all capped leave the lowest
- * rate unknown. A stepped feed-in is published as one tariff per step, so steps are gathered
+ * Why the price above a volume cap is unknown, or null if every price has an uncapped step. Units
+ * above a cap have no published price, so steps that are all capped leave the lowest rate unknown. A stepped feed-in is published as one tariff per step, so steps are gathered
  * across tariffs: all the single tariffs, or the time-varying ones that cover the same hours.
  */
-function hasUnpricedUnits(lists: FeedInPriceList[]): boolean {
+function unpricedUnitsReason(lists: FeedInPriceList[]): string | null {
   const steps = new Map<string | Rec, FeedInRate[]>();
   for (const list of lists) {
     steps.set(list.stepsKey, [...(steps.get(list.stepsKey) ?? []), ...list.rates]);
   }
-  return [...steps.values()].some((rates) => rates.every((r) => isPresent(r.volume)));
+  const capped = [...steps].filter(([, rates]) => rates.every((r) => isPresent(r.volume)));
+  if (capped.length === 0) return null;
+  // A window is its own key when its hours could not be read, so its partner cannot be found.
+  const unread = capped.some(([key]) => typeof key !== 'string');
+  const why = unread ? 'Quokka could not read when a capped rate applies' : 'only capped rates';
+  return `${why}, so the price above the cap is unknown`;
 }
 
 const DAY_NAMES: Record<TouDay, string> = {
@@ -751,13 +756,14 @@ function mapFeedIn(value: unknown): FeedInMapResult {
     }
   }
   if (unreadable) return none();
-  if (hasUnpricedUnits(lists)) {
+  const unpriced = unpricedUnitsReason(lists);
+  if (unpriced !== null) {
     const names = lists.map((l) => `"${l.name}"`).join(', ');
     notImported.push(
       flag('feed-in', {
         what: `Solar feed-in tariff ${names}`,
         details: retailer.flatMap(({ entry }) => feedInPrices(entry)),
-        why: 'only capped rates, so the price above the cap is unknown',
+        why: unpriced,
       }),
     );
     return none();
