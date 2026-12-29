@@ -1,0 +1,62 @@
+{
+  "data": {
+    "planId": "ORI0000008MRE1@EME",
+    "effectiveFrom": "2025-07-01T00:00:00Z",
+    "lastUpdated": "2025-07-01T00:00:00Z",
+    "displayName": "Example Discount Saver",
+    "type": "MARKET",
+    "fuelType": "ELECTRICITY",
+    "brand": "example-retailer",
+    "brandName": "Example Retailer",
+    "customerType": "RESIDENTIAL",
+    "electricityContract": {
+      "pricingModel": "SINGLE_RATE",
+      "isFixed": true,
+      "timeZone": "AEST",
+      "tariffPeriod": [
+        {
+          "displayName": "Usage",
+          "startDate": "07-01",
+          "endDate": "06-30",
+          "rateBlockUType": "singleRate",
+          "dailySupplyChargeType": "SINGLE",
+          "dailySupplyCharge": "1.0000",
+          "singleRate": {
+            "displayName": "Usage",
+            "period": "P1Y",
+            "rates": [
+              {
+                "unitPrice": "0.2500"
+              }
+            ]
+          }
+        }
+      ],
+      "discounts": [
+        {
+          "displayName": "Example guaranteed discount",
+          "description": "10% off the whole bill.",
+          "type": "GUARANTEED",
+          "methodUType": "percentOfBill",
+          "percentOfBill": {
+            "rate": "0.10"
+          }
+        },
+        {
+          "displayName": "Example pay on time discount",
+          "description": "5% off usage charges when the bill is paid by the due date.",
+          "type": "CONDITIONAL",
+          "category": "PAY_ON_TIME",
+          "methodUType": "percentOfUse",
+          "percentOfUse": {
+            "rate": "0.05"
+          }
+        }
+      ]
+    }
+  },
+  "links": {
+    "self": "https://cdr.example.invalid/example-retailer/cds-au/v1/energy/plans/ORI0000008MRE1%40EME"
+  },
+  "meta": {}
+}
