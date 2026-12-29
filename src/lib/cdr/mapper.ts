@@ -630,8 +630,9 @@ function readFeedInEntry(entry: Rec, name: string): FeedInEntryResult {
 
 /**
  * Why the price above a volume cap is unknown, or null if every price has an uncapped step. Units
- * above a cap have no published price, so steps that are all capped leave the lowest rate unknown. A stepped feed-in is published as one tariff per step, so steps are gathered
- * across tariffs: all the single tariffs, or the time-varying ones that cover the same hours.
+ * above a cap have no published price, so steps that are all capped leave the lowest rate unknown.
+ * A stepped feed-in is published as one tariff per step, so steps are gathered across tariffs: all
+ * the single tariffs, or the time-varying ones that cover the same hours.
  */
 function unpricedUnitsReason(lists: FeedInPriceList[]): string | null {
   const steps = new Map<string | Rec, FeedInRate[]>();
