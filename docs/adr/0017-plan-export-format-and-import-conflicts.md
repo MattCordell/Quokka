@@ -71,7 +71,9 @@ referenced that id breaks. A non-colliding plan is simply added.
 into the existing library (per the per-plan choices above). Replace wipes the library and restores
 it from the imported file exactly — collision choices are moot here since nothing survives to
 collide with — gated behind a confirmation step naming both counts (imported vs currently saved),
-mirroring the existing single-plan delete confirmation pattern.
+mirroring the existing single-plan delete confirmation pattern. If the replacement would remove the
+saved plan open in the editor, that step also names it and warns that unsaved changes will be lost,
+and confirming resets the form (#111).
 
 ## Consequences
 
