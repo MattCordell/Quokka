@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest';
 import type { Discount, FlatPlan, Plan, TouBand, TouPlan } from './types';
 import {
   applyPlanImport,
+  applyPlanImportWithOutcome,
   copyPlan,
+  describePlanImport,
   exportPlans,
   parsePlanImport,
   planExportFilename,
   PLAN_EXPORT_KIND,
   replaceRemovesPlan,
   type ImportChoice,
+  type PlanImportOutcome,
 } from './transfer';
 
 function readFixture(relativePath: string): string {
@@ -451,6 +454,120 @@ describe('applyPlanImport: replace mode', () => {
 
     expect(applied).toHaveLength(1);
     expect(applied[0].name).toBe('Renamed A');
+  });
+});
+
+describe('applyPlanImportWithOutcome', () => {
+  const saved: Plan = { ...validFlatPlan(), id: 'saved', name: 'Saved', retailer: 'Saved Co' };
+
+  function incoming(id: string, name: string, retailer = 'New Co'): Plan {
+    return { ...validFlatPlan(), id, name, retailer };
+  }
+
+  function apply(
+    filePlans: unknown[],
+    choices: Record<number, ImportChoice> = {},
+    mode: 'merge' | 'replace' = 'merge',
+    existingAtApply: Plan[] = [saved],
+  ) {
+    const { candidates } = parsePlanImport(JSON.stringify(filePlans), [saved]);
+    return applyPlanImportWithOutcome(existingAtApply, candidates, choices, mode);
+  }
+
+  function counts(
+    added: number,
+    overwritten = 0,
+    skipped = 0,
+    invalid = 0,
+    mode: 'merge' | 'replace' = 'merge',
+  ): PlanImportOutcome {
+    return { mode, added, overwritten, skipped, invalid };
+  }
+
+  it('counts a plan with no collision as added', () => {
+    expect(apply([incoming('a', 'A')]).outcome).toEqual(counts(1));
+  });
+
+  it.each([
+    ['skip', counts(0, 0, 1)],
+    ['keep-both', counts(1)],
+    ['overwrite', counts(0, 1)],
+  ] as const)('counts a colliding plan set to %s', (choice, expected) => {
+    expect(apply([incoming('saved', 'Changed')], { 0: choice }).outcome).toEqual(expected);
+  });
+
+  it('counts a plan that cannot be imported, in either mode', () => {
+    const file = [incoming('a', 'A'), { id: 'broken' }];
+
+    expect(apply(file).outcome).toEqual(counts(1, 0, 0, 1));
+    expect(apply(file, {}, 'replace').outcome).toEqual(counts(1, 0, 0, 1, 'replace'));
+  });
+
+  it('skips nothing in replace mode, whatever the choice', () => {
+    const file = [incoming('saved', 'Changed'), incoming('a', 'A')];
+
+    expect(apply(file, { 0: 'skip' }, 'replace').outcome).toEqual(counts(2, 0, 0, 0, 'replace'));
+  });
+
+  it('counts an overwrite as added when its target has been deleted', () => {
+    const result = apply([incoming('saved', 'Changed')], { 0: 'overwrite' }, 'merge', []);
+
+    expect(result.outcome).toEqual(counts(1));
+    expect(result.plans).toHaveLength(1);
+  });
+
+  it('counts the earlier of two overwrites of one saved plan as skipped', () => {
+    const file = [incoming('saved', 'First'), incoming('saved', 'Second')];
+    const result = apply(file, { 0: 'overwrite', 1: 'overwrite' });
+
+    expect(result.outcome).toEqual(counts(0, 1, 1));
+    expect(result.plans.map((p) => p.name)).toEqual(['Second']);
+  });
+
+  it('counts one plan when two overwrites share a deleted target', () => {
+    const file = [incoming('saved', 'First'), incoming('saved', 'Second')];
+    const result = apply(file, { 0: 'overwrite', 1: 'overwrite' }, 'merge', []);
+
+    expect(result.outcome).toEqual(counts(1, 0, 1));
+    expect(result.plans).toHaveLength(1);
+  });
+
+  it('counts both when name-matched overwrites share a deleted target', () => {
+    const file = [incoming('a', 'Saved', 'Saved Co'), incoming('b', 'Saved', 'Saved Co')];
+    const result = apply(file, { 0: 'overwrite', 1: 'overwrite' }, 'merge', []);
+
+    expect(result.outcome).toEqual(counts(2));
+    expect(result.plans).toHaveLength(2);
+  });
+});
+
+describe('describePlanImport', () => {
+  function outcome(overrides: Partial<PlanImportOutcome>): PlanImportOutcome {
+    return { mode: 'merge', added: 0, overwritten: 0, skipped: 0, invalid: 0, ...overrides };
+  }
+
+  it.each([
+    [{ added: 1 }, 'Imported 1 plan.'],
+    [{ added: 3 }, 'Imported 3 plans.'],
+    [{ overwritten: 1 }, 'Imported 1 plan: 1 overwritten.'],
+    [
+      { added: 2, overwritten: 1, skipped: 1, invalid: 1 },
+      'Imported 3 plans: 2 added, 1 overwritten. 1 skipped. 1 could not be imported.',
+    ],
+    [{ skipped: 2 }, 'No plans were imported. 2 skipped.'],
+    [{ skipped: 1, invalid: 2 }, 'No plans were imported. 1 skipped. 2 could not be imported.'],
+  ])('describes a merge of %o', (counts, expected) => {
+    expect(describePlanImport(outcome(counts))).toBe(expected);
+  });
+
+  it.each([
+    [{ added: 1 }, 'Replaced your library with 1 imported plan.'],
+    [
+      { added: 3, invalid: 1 },
+      'Replaced your library with 3 imported plans. 1 could not be imported.',
+    ],
+  ])('describes a replace of %o', (counts, expected) => {
+    expect(describePlanImport(outcome({ ...counts, mode: 'replace' }))).toBe(expected);
   });
 });
 
