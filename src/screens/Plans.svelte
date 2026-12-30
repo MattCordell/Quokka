@@ -10,13 +10,15 @@
   } from '../lib/plan/types';
   import { analyzeCoverage, formatTime, parseTime } from '../lib/plan/coverage';
   import {
-    applyPlanImport,
+    applyPlanImportWithOutcome,
     copyPlan,
+    describePlanImport,
     exportPlans,
     parsePlanImport,
     planExportFilename,
     replaceRemovesPlan,
     type ImportChoice,
+    type ImportMode,
     type PlanImportIssueType,
     type PlanImportResult,
   } from '../lib/plan/transfer';
@@ -96,9 +98,11 @@
 
   let importResult = $state<PlanImportResult | null>(null);
   let importChoices = $state<Record<number, ImportChoice>>({});
-  let importMode = $state<'merge' | 'replace'>('merge');
+  let importMode = $state<ImportMode>('merge');
   let importError = $state<string | null>(null);
   let confirmingReplace = $state(false);
+  // What the last JSON import did. It describes the library, so any later change to it clears it.
+  let importMessage = $state<string | null>(null);
 
   // The saved plan open in the form, when replacing the library would remove it (#111).
   let editLostOnReplace = $derived(
@@ -167,6 +171,7 @@
 
   const FORM_HEADING_ID = 'plan-form-heading';
   const SAVE_WARNING_ID = 'plan-save-warning';
+  const IMPORT_RESULT_ID = 'plan-import-result';
 
   function savedPlanHeadingId(planId: string): string {
     return `saved-plan-${planId}`;
@@ -289,6 +294,7 @@
   }
 
   function persist(next: Plan[]) {
+    importMessage = null;
     plans = next;
     const result = savePlans(next);
     saveWarning = result.ok ? null : result.message;
@@ -376,6 +382,7 @@
     if (!file) return;
 
     importError = null;
+    importMessage = null;
     importMode = 'merge';
     cancelImport();
 
@@ -401,23 +408,40 @@
     importChoices = defaults;
   }
 
-  function confirmMergeImport() {
+  // Saves the chosen plans and closes the panel. Follow it with revealImport().
+  function applyImport(mode: ImportMode) {
     if (!importResult) return;
-    persist(applyPlanImport(plans, importResult.candidates, importChoices, 'merge'));
+    const { plans: next, outcome } = applyPlanImportWithOutcome(
+      plans,
+      importResult.candidates,
+      importChoices,
+      mode,
+    );
+    persist(next);
     cancelImport();
+    // A failed save must not look like a successful import, so only the warning shows.
+    if (!saveWarning) importMessage = describePlanImport(outcome);
   }
 
-  function confirmReplaceImport() {
-    if (!importResult) return;
+  async function revealImport() {
+    await reveal(saveWarning ? SAVE_WARNING_ID : IMPORT_RESULT_ID);
+  }
+
+  async function confirmMergeImport() {
+    applyImport('merge');
+    await revealImport();
+  }
+
+  async function confirmReplaceImport() {
     // Read first: it is derived from the library and import state that change below.
     const losesEdit = editLostOnReplace !== undefined;
-    persist(applyPlanImport(plans, importResult.candidates, importChoices, 'replace'));
-    cancelImport();
+    applyImport('replace');
     if (losesEdit) {
       // Not startCreate(): it would also drop an Energy Made Easy plan still waiting for the form.
       editingId = null;
       form = emptyForm();
     }
+    await revealImport();
   }
 </script>
 
@@ -435,6 +459,12 @@
 
   <section class="card stack">
     <h3>Saved plans</h3>
+    {#if importMessage}
+      <!-- No live-region role: it takes focus, and a role could announce it twice. -->
+      <p id={IMPORT_RESULT_ID} class="import-result reveal-target" tabindex="-1">
+        {importMessage}
+      </p>
+    {/if}
     {#if plans.length > 0}
       <ul class="plan-list">
         {#each plans as p (p.id)}
@@ -1024,6 +1054,16 @@
 <style>
   .reveal-target {
     scroll-margin-top: var(--space-5);
+  }
+
+  /* Not .banner, whose colours mean a warning. */
+  .import-result {
+    max-width: none;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-sm);
+    background: var(--color-accent-soft);
+    overflow-wrap: anywhere;
   }
 
   /* Grouping only: the legend is enough, so there is no second box inside the first. */
