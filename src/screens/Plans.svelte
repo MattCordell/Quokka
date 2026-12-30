@@ -15,6 +15,7 @@
     exportPlans,
     parsePlanImport,
     planExportFilename,
+    replaceRemovesPlan,
     type ImportChoice,
     type PlanImportIssueType,
     type PlanImportResult,
@@ -98,6 +99,13 @@
   let importMode = $state<'merge' | 'replace'>('merge');
   let importError = $state<string | null>(null);
   let confirmingReplace = $state(false);
+
+  // The saved plan open in the form, when replacing the library would remove it (#111).
+  let editLostOnReplace = $derived(
+    importResult && editingId && replaceRemovesPlan(importResult.candidates, editingId)
+      ? plans.find((p) => p.id === editingId)
+      : undefined,
+  );
 
   // Energy Made Easy import (ADR-0018). The imported plan only fills the form below; nothing is
   // written to storage until the user submits it.
@@ -401,8 +409,11 @@
 
   function confirmReplaceImport() {
     if (!importResult) return;
+    // Read first: it is derived from the library and import state that change below.
+    const losesEdit = editLostOnReplace !== undefined;
     persist(applyPlanImport(plans, importResult.candidates, importChoices, 'replace'));
     cancelImport();
+    if (losesEdit) startCreate();
   }
 </script>
 
@@ -966,6 +977,12 @@
             {importResult.candidates.filter((c) => c.importable).length} imported plans will replace your
             {plans.length} saved plans.
           </p>
+          {#if editLostOnReplace}
+            <p class="banner" role="alert">
+              You are editing "{editLostOnReplace.name}", which this import will remove. Any unsaved
+              changes in the form will be lost.
+            </p>
+          {/if}
         {/if}
         <div class="actions">
           {#if importMode === 'merge'}
