@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { loadPlans, savePlans } from '../lib/storage/persistence';
+  import { isSameValue } from '../lib/equal';
   import {
     DISCOUNT_COMPONENTS,
     TOU_DAYS,
@@ -16,7 +17,7 @@
     exportPlans,
     parsePlanImport,
     planExportFilename,
-    replaceRemovesPlan,
+    previewImportedPlan,
     type ImportChoice,
     type ImportMode,
     type PlanImportIssueType,
@@ -104,10 +105,26 @@
   // What the last JSON import did. It describes the library, so any later change to it clears it.
   let importMessage = $state<string | null>(null);
 
-  // The saved plan open in the form, when replacing the library would remove it (#111).
-  let editLostOnReplace = $derived(
-    importResult && editingId && replaceRemovesPlan(importResult.candidates, editingId)
-      ? plans.find((p) => p.id === editingId)
+  // The saved plan open in the form, and what the chosen import would save in its place.
+  let editedPlan = $derived(plans.find((p) => p.id === editingId));
+  let editAfterImport = $derived(
+    importResult && editedPlan
+      ? previewImportedPlan(
+          plans,
+          importResult.candidates,
+          importChoices,
+          importMode,
+          editedPlan.id,
+        )
+      : undefined,
+  );
+  // Only a replace can remove it (#111). A replace or an overwrite can change it (#114).
+  let editRemovedByImport = $derived(importResult && !editAfterImport ? editedPlan : undefined);
+  let importChangesEdit = $derived(!!editAfterImport && !isSameValue(editAfterImport, editedPlan));
+  // Set only when there is something in the form to lose, so it drives the warning.
+  let unsavedEditChangedByImport = $derived(
+    importChangesEdit && editedPlan && !isSameValue(form, planToForm(editedPlan))
+      ? editedPlan
       : undefined,
   );
 
@@ -427,19 +444,19 @@
     await reveal(saveWarning ? SAVE_WARNING_ID : IMPORT_RESULT_ID);
   }
 
-  async function confirmMergeImport() {
-    applyImport('merge');
-    await revealImport();
-  }
-
-  async function confirmReplaceImport() {
-    // Read first: it is derived from the library and import state that change below.
-    const losesEdit = editLostOnReplace !== undefined;
-    applyImport('replace');
-    if (losesEdit) {
-      // Not startCreate(): it would also drop an Energy Made Easy plan still waiting for the form.
+  // Imports, then brings the edit form into line with the library.
+  async function confirmImport() {
+    // Read first: both are derived from the library and import state that change below.
+    const removesEdit = editRemovedByImport !== undefined;
+    const changesEdit = importChangesEdit;
+    applyImport(importMode);
+    // Set the form directly. startCreate() and startEdit() would drop an Energy Made Easy plan
+    // still waiting for the form, and startEdit() would take focus from the import message.
+    if (removesEdit) {
       editingId = null;
       form = emptyForm();
+    } else if (changesEdit && editedPlan) {
+      form = planToForm(editedPlan);
     }
     await revealImport();
   }
@@ -1011,25 +1028,32 @@
             {importResult.candidates.filter((c) => c.importable).length} imported plans will replace your
             {plans.length} saved plans.
           </p>
-          {#if editLostOnReplace}
+          {#if editRemovedByImport}
             <p class="banner" role="alert">
-              You are editing "{editLostOnReplace.name}", which this import will remove. Any unsaved
-              changes in the form will be lost.
+              You are editing "{editRemovedByImport.name}", which this import will remove. Any
+              unsaved changes in the form will be lost.
             </p>
           {/if}
+        {/if}
+        <!-- Merge has no confirmation step, so there the warning sits above Import. -->
+        {#if unsavedEditChangedByImport && (importMode === 'merge' || confirmingReplace)}
+          <p class="banner" role="alert">
+            You are editing "{unsavedEditChangedByImport.name}", which this import will change. Your
+            unsaved changes in the form will be lost.
+          </p>
         {/if}
         <div class="actions">
           {#if importMode === 'merge'}
             <button
               type="button"
               class="primary"
-              onclick={confirmMergeImport}
+              onclick={confirmImport}
               disabled={!importResult.candidates.some((c) => c.importable)}
             >
               Import
             </button>
           {:else if confirmingReplace}
-            <button type="button" class="danger solid" onclick={confirmReplaceImport}>
+            <button type="button" class="danger solid" onclick={confirmImport}>
               Confirm replace
             </button>
             <button type="button" onclick={() => (confirmingReplace = false)}>Cancel</button>

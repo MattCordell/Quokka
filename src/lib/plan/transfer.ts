@@ -550,14 +550,6 @@ export function copyPlan(plan: Plan, opts: { name?: string; newId?: () => string
 }
 
 /**
- * Whether a `replace` import would leave no plan with this id (#111). Compares ids, not a
- * candidate's `collision`, which can also match on name and retailer alone.
- */
-export function replaceRemovesPlan(candidates: PlanImportCandidate[], planId: string): boolean {
-  return !candidates.some((c) => c.importable && c.plan.id === planId);
-}
-
-/**
  * `merge`: `skip` omits; `keep-both` mints a fresh plan id and suffixes the name (escalating
  * on a further collision), leaving the existing plan untouched; `overwrite` replaces the
  * colliding entry in its existing list position (keeping the existing id) so the table
@@ -577,6 +569,20 @@ export function applyPlanImport(
   newId: () => string = defaultNewId,
 ): Plan[] {
   return applyPlanImportWithOutcome(existing, candidates, choices, mode, newId).plans;
+}
+
+/**
+ * The plan that would be saved under `planId` if the import went ahead, or `undefined` if none
+ * would. Runs the real import, so the preview cannot drift from it (#114).
+ */
+export function previewImportedPlan(
+  existing: Plan[],
+  candidates: PlanImportCandidate[],
+  choices: Record<number, ImportChoice>,
+  mode: ImportMode,
+  planId: string,
+): Plan | undefined {
+  return applyPlanImport(existing, candidates, choices, mode).find((p) => p.id === planId);
 }
 
 /**
