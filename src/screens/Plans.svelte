@@ -413,7 +413,11 @@
     const losesEdit = editLostOnReplace !== undefined;
     persist(applyPlanImport(plans, importResult.candidates, importChoices, 'replace'));
     cancelImport();
-    if (losesEdit) startCreate();
+    if (losesEdit) {
+      // Not startCreate(): it would also drop an Energy Made Easy plan still waiting for the form.
+      editingId = null;
+      form = emptyForm();
+    }
   }
 </script>
 
