@@ -580,6 +580,20 @@ export function applyPlanImport(
 }
 
 /**
+ * The plan that would be saved under `planId` if the import went ahead, or `undefined` if none
+ * would. Runs the real import, so the preview cannot drift from it (#114).
+ */
+export function previewImportedPlan(
+  existing: Plan[],
+  candidates: PlanImportCandidate[],
+  choices: Record<number, ImportChoice>,
+  mode: ImportMode,
+  planId: string,
+): Plan | undefined {
+  return applyPlanImport(existing, candidates, choices, mode).find((p) => p.id === planId);
+}
+
+/**
  * `applyPlanImport`, plus counts of what really happened, which can differ from what was chosen.
  * An overwrite whose target is gone is added. Of two plans that overwrite one saved plan only the
  * last survives, so the earlier counts as skipped (#112).

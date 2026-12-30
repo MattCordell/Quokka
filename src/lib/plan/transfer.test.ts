@@ -10,6 +10,7 @@ import {
   parsePlanImport,
   planExportFilename,
   PLAN_EXPORT_KIND,
+  previewImportedPlan,
   replaceRemovesPlan,
   type ImportChoice,
   type PlanImportOutcome,
@@ -612,6 +613,92 @@ describe('replaceRemovesPlan', () => {
 
     expect(candidates[0].collision?.existingPlanId).toBe('a');
     expect(replaceRemovesPlan(candidates, 'a')).toBe(true);
+  });
+});
+
+describe('previewImportedPlan', () => {
+  const saved: Plan = { ...validFlatPlan(), id: 'a' };
+  const dearer = { ...validFlatPlan(), id: 'a', usage: { generalRateCentsPerKwh: 25 } };
+  const candidatesFor = (incoming: unknown[], existing: Plan[] = [saved]) =>
+    parsePlanImport(JSON.stringify(incoming), existing).candidates;
+
+  it.each<[ImportChoice, Plan]>([
+    ['skip', saved],
+    ['keep-both', saved],
+    ['overwrite', dearer],
+  ])('gives the plan a merge with %s would save', (choice, expected) => {
+    const candidates = candidatesFor([dearer]);
+
+    expect(previewImportedPlan([saved], candidates, { 0: choice }, 'merge', 'a')).toEqual(expected);
+  });
+
+  it('keeps the saved id when a plan matches by name and retailer only', () => {
+    const candidates = candidatesFor([{ ...dearer, id: 'b' }]);
+
+    expect(candidates[0].collision?.kind).toBe('name');
+    expect(previewImportedPlan([saved], candidates, { 0: 'overwrite' }, 'merge', 'a')).toEqual(
+      dearer,
+    );
+  });
+
+  it('gives the last of two plans that overwrite the same saved plan', () => {
+    const last = { ...dearer, id: 'b', usage: { generalRateCentsPerKwh: 27 } };
+    const candidates = candidatesFor([dearer, last]);
+
+    const preview = previewImportedPlan(
+      [saved],
+      candidates,
+      { 0: 'overwrite', 1: 'overwrite' },
+      'merge',
+      'a',
+    );
+
+    expect(preview).toEqual({ ...last, id: 'a' });
+  });
+
+  it('gives the saved plan when a merge cannot import the only match', () => {
+    const candidates = candidatesFor([{ ...dearer, feedInRateCentsPerKwh: null }]);
+
+    expect(previewImportedPlan([saved], candidates, { 0: 'overwrite' }, 'merge', 'a')).toEqual(
+      saved,
+    );
+  });
+
+  it('gives the plan in the file that has the id, in a replace', () => {
+    const candidates = candidatesFor([{ ...dearer, name: 'Renamed' }]);
+
+    expect(previewImportedPlan([saved], candidates, {}, 'replace', 'a')).toEqual({
+      ...dearer,
+      name: 'Renamed',
+    });
+  });
+
+  it('gives the first of two plans in the file with the id, in a replace', () => {
+    const candidates = candidatesFor([dearer, { ...dearer, name: 'Second' }]);
+
+    expect(previewImportedPlan([saved], candidates, {}, 'replace', 'a')).toEqual(dearer);
+  });
+
+  it('gives a later plan with the id when the first cannot be imported', () => {
+    const candidates = candidatesFor([{ ...dearer, feedInRateCentsPerKwh: null }, dearer]);
+
+    expect(previewImportedPlan([saved], candidates, {}, 'replace', 'a')).toEqual(dearer);
+  });
+
+  it.each<[string, unknown[]]>([
+    ['no plan in the file has the id', [{ ...dearer, id: 'b', name: 'Other' }]],
+    ['only the name and retailer match', [{ ...dearer, id: 'b' }]],
+    [
+      'the only plan with the id cannot be imported',
+      [
+        { ...dearer, feedInRateCentsPerKwh: null },
+        { ...dearer, id: 'b' },
+      ],
+    ],
+  ])('gives nothing for a replace when %s', (_when, incoming) => {
+    const candidates = candidatesFor(incoming);
+
+    expect(previewImportedPlan([saved], candidates, {}, 'replace', 'a')).toBeUndefined();
   });
 });
 
