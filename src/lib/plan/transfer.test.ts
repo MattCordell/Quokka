@@ -11,7 +11,6 @@ import {
   planExportFilename,
   PLAN_EXPORT_KIND,
   previewImportedPlan,
-  replaceRemovesPlan,
   type ImportChoice,
   type PlanImportOutcome,
 } from './transfer';
@@ -569,50 +568,6 @@ describe('describePlanImport', () => {
     ],
   ])('describes a replace of %o', (counts, expected) => {
     expect(describePlanImport(outcome({ ...counts, mode: 'replace' }))).toBe(expected);
-  });
-});
-
-describe('replaceRemovesPlan', () => {
-  const candidatesFor = (incoming: unknown[], existing: Plan[] = []) =>
-    parsePlanImport(JSON.stringify(incoming), existing).candidates;
-
-  it('is false when an importable plan in the file has the id', () => {
-    const candidates = candidatesFor([{ ...validFlatPlan(), id: 'a', name: 'Renamed' }]);
-
-    expect(replaceRemovesPlan(candidates, 'a')).toBe(false);
-  });
-
-  it('is true when no plan in the file has the id', () => {
-    const candidates = candidatesFor([{ ...validFlatPlan(), id: 'b' }]);
-
-    expect(replaceRemovesPlan(candidates, 'a')).toBe(true);
-  });
-
-  it('is true when the only plan with the id cannot be imported', () => {
-    const candidates = candidatesFor([
-      { ...validFlatPlan(), id: 'a', feedInRateCentsPerKwh: null },
-      { ...validFlatPlan(), id: 'b' },
-    ]);
-
-    expect(candidates[0].importable).toBe(false);
-    expect(replaceRemovesPlan(candidates, 'a')).toBe(true);
-  });
-
-  it('is false when a later plan with the id can be imported', () => {
-    const candidates = candidatesFor([
-      { ...validFlatPlan(), id: 'a', feedInRateCentsPerKwh: null },
-      { ...validFlatPlan(), id: 'a' },
-    ]);
-
-    expect(replaceRemovesPlan(candidates, 'a')).toBe(false);
-  });
-
-  it('is true when a plan matches by name and retailer but has another id', () => {
-    const existing: Plan = { ...validFlatPlan(), id: 'a' };
-    const candidates = candidatesFor([{ ...validFlatPlan(), id: 'b' }], [existing]);
-
-    expect(candidates[0].collision?.existingPlanId).toBe('a');
-    expect(replaceRemovesPlan(candidates, 'a')).toBe(true);
   });
 });
 
