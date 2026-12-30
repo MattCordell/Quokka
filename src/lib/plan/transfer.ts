@@ -480,6 +480,17 @@ export function parsePlanImport(
 
 export type ImportChoice = 'skip' | 'keep-both' | 'overwrite';
 
+export type ImportMode = 'merge' | 'replace';
+
+/** What happened to each plan in the file: the four counts sum to the number of candidates. */
+export interface PlanImportOutcome {
+  mode: ImportMode;
+  added: number;
+  overwritten: number;
+  skipped: number;
+  invalid: number;
+}
+
 function defaultNewId(): string {
   return crypto.randomUUID();
 }
@@ -562,28 +573,60 @@ export function applyPlanImport(
   existing: Plan[],
   candidates: PlanImportCandidate[],
   choices: Record<number, ImportChoice>,
-  mode: 'merge' | 'replace',
+  mode: ImportMode,
   newId: () => string = defaultNewId,
 ): Plan[] {
+  return applyPlanImportWithOutcome(existing, candidates, choices, mode, newId).plans;
+}
+
+/**
+ * `applyPlanImport`, plus counts of what really happened, which can differ from what was chosen.
+ * An overwrite whose target is gone is added. Of two plans that overwrite one saved plan only the
+ * last survives, so the earlier counts as skipped (#112).
+ */
+export function applyPlanImportWithOutcome(
+  existing: Plan[],
+  candidates: PlanImportCandidate[],
+  choices: Record<number, ImportChoice>,
+  mode: ImportMode,
+  newId: () => string = defaultNewId,
+): { plans: Plan[]; outcome: PlanImportOutcome } {
   const importable = candidates.filter((c) => c.importable);
+  const outcome: PlanImportOutcome = {
+    mode,
+    added: 0,
+    overwritten: 0,
+    skipped: 0,
+    invalid: candidates.length - importable.length,
+  };
 
   if (mode === 'replace') {
     // Collision choices are moot in replace mode (ADR-0017) — every importable candidate is
     // restored regardless of any choice recorded against it (e.g. left over from merge mode).
-    return dedupeIds(
-      importable.map((c) => c.plan),
-      newId,
-    );
+    outcome.added = importable.length;
+    return {
+      plans: dedupeIds(
+        importable.map((c) => c.plan),
+        newId,
+      ),
+      outcome,
+    };
   }
 
   let next = [...existing];
+  // Saved plan ids that a plan from this file has already been written under.
+  const written = new Set<string>();
   for (const candidate of importable) {
     if (!candidate.collision) {
       next = [...next, candidate.plan];
+      outcome.added += 1;
       continue;
     }
     const choice = choices[candidate.sourceIndex] ?? 'keep-both';
-    if (choice === 'skip') continue;
+    if (choice === 'skip') {
+      outcome.skipped += 1;
+      continue;
+    }
     if (choice === 'overwrite') {
       const existingId = candidate.collision.existingPlanId;
       const targetStillExists = next.some((p) => p.id === existingId);
@@ -592,12 +635,43 @@ export function applyPlanImport(
       next = targetStillExists
         ? next.map((p) => (p.id === existingId ? { ...candidate.plan, id: existingId } : p))
         : [...next, candidate.plan];
+      if (!targetStillExists) outcome.added += 1;
+      else if (written.has(existingId)) outcome.skipped += 1;
+      else outcome.overwritten += 1;
+      written.add(existingId);
     } else {
       next = [
         ...next,
         copyPlan(candidate.plan, { name: nextAvailableImportedName(candidate.plan, next), newId }),
       ];
+      outcome.added += 1;
     }
   }
-  return dedupeIds(next, newId);
+  return { plans: dedupeIds(next, newId), outcome };
+}
+
+export function describePlanImport(outcome: PlanImportOutcome): string {
+  const { mode, added, overwritten, skipped, invalid } = outcome;
+  const imported = added + overwritten;
+  const plans = imported === 1 ? 'plan' : 'plans';
+
+  let first: string;
+  if (mode === 'replace') {
+    first = `Replaced your library with ${imported} imported ${plans}.`;
+  } else if (imported === 0) {
+    first = 'No plans were imported.';
+  } else if (overwritten === 0) {
+    first = `Imported ${imported} ${plans}.`;
+  } else {
+    const parts = [added > 0 && `${added} added`, `${overwritten} overwritten`].filter(Boolean);
+    first = `Imported ${imported} ${plans}: ${parts.join(', ')}.`;
+  }
+
+  return [
+    first,
+    skipped > 0 && `${skipped} skipped.`,
+    invalid > 0 && `${invalid} could not be imported.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
